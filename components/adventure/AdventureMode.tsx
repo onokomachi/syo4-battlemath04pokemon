@@ -43,6 +43,7 @@ import { LEARNING_REWARDS } from '../../data/adventure/gacha';
 import SaveSlotsModal from './SaveSlotsModal';
 import DojoScreen from './DojoScreen';
 import { dojoAvailable, prefetchDojo } from '../../services/dojo';
+import type { AppMasteryByUnit } from '../../utils/shrineMastery';
 
 interface Props {
   onExit: () => void;
@@ -63,6 +64,11 @@ interface Props {
    * 各単元アプリで練習した分がスタミナになる（learning-app-kit/sanmon）。
    */
   onRequestBattle?: (reason: string) => Promise<{ ok: boolean; message?: string }>;
+  /**
+   * 単元アプリ（＋スタミナ道場）で熟達した割合（単元名 → 割合・項目数）。祠の条件を、SANMON の中の熟達か これのどちらかで満たせる（2026-12-10）。
+   * 名乗っていないときは 空（祠は SANMON の中の熟達だけ）。祠の状態を出す所は すべて これを渡す。
+   */
+  appMastery?: AppMasteryByUnit;
   /**
    * スタミナ（学級ポータルで名乗っているときだけ）。共通と、町ごと（kit の SANMON_UNITS の key → その町で使える分）。
    * 町のバトルは 町 → 共通 の順に使う（2026-11-09）。
@@ -87,7 +93,7 @@ interface Dialogue {
 const BOSS_WILD_RATE = 0.1;
 
 const AdventureMode: React.FC<Props> = ({
-  onExit, lockedUnits, unitProgress, mathPoints, onAddMathPoints, onSpendMathPoints, defaultName, uid, onRequestBattle, stamina, onStaminaChanged,
+  onExit, lockedUnits, unitProgress, mathPoints, onAddMathPoints, onSpendMathPoints, defaultName, uid, onRequestBattle, appMastery, stamina, onStaminaChanged,
 }) => {
   const save = useAdventureStore(s => s.save);
   const store = useAdventureStore();
@@ -569,7 +575,7 @@ const AdventureMode: React.FC<Props> = ({
     if (npc.kind === 'shrine' && npc.legendId) {
       const legend = getLegend(npc.legendId);
       if (!legend) return;
-      const st = shrinesInTown(save, town.id).find(x => x.legend.id === npc.legendId);
+      const st = shrinesInTown(save, town.id, appMastery).find(x => x.legend.id === npc.legendId);
       if (!st) return;
 
       if (st.taken) {
@@ -794,7 +800,7 @@ const AdventureMode: React.FC<Props> = ({
         });
       },
     });
-  }, [inputEnabled, town, save, store, isSlowGuidedSubtopic, stamina]);
+  }, [inputEnabled, town, save, store, isSlowGuidedSubtopic, stamina, appMastery]);
 
   /** 伝説の出題プール。担当単元(legend.units)ぜんぶのサブトピックを集める。 */
   const legendSubtopics = useCallback(
@@ -1156,7 +1162,7 @@ const AdventureMode: React.FC<Props> = ({
     // (towns.ts の layout(): x: size*0.28, z: -size*0.16 ≒ half*0.56, -half*0.32)
     // とほぼ同じ位置になってしまい、祠の輪の中にトレーナーが立っている
     // ように見える不具合になっていた(実際に報告があった)。
-    shrinesInTown(save, town.id).forEach((st, i) => {
+    shrinesInTown(save, town.id, appMastery).forEach((st, i) => {
       extra.push({
         id: `shrine-${st.legend.id}`,
         kind: 'shrine',
@@ -1224,7 +1230,7 @@ const AdventureMode: React.FC<Props> = ({
     }
 
     return [...town.npcs, ...extra];
-  }, [town, save, inLeague]);
+  }, [town, save, inLeague, appMastery]);
 
   const startAt = inLeague ? LEAGUE_SPAWN : SPAWN(town);
   const rival = RIVALS[save.appearance];

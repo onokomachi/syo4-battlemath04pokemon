@@ -1403,6 +1403,7 @@ const App: React.FC = () => {
             onExit={() => { flushSessionData().catch(() => {}); void portal.refresh(); setGameState('main_menu'); }}
             lockedUnits={portal.lockedUnitNames}
             unitProgress={portal.units}
+            appMastery={portal.appMastery}
             onRequestBattle={requestBattle}
             stamina={portal.student ? { common: portal.stamina, towns: portal.towns, costOf: portal.townCost }
               : portal.ledgerMode ? { common: 0, towns: portal.towns, costOf: portal.townCost, noCommon: true } : undefined}

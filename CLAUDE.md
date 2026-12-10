@@ -44,6 +44,7 @@ npm run build    # 本番ビルド(コミット前に必ず)
 - **Firebase は使わない。** 学級ポータル（Supabase）と端末内保存で動く。
 - **町の解放とスタミナは kit（`learning-app-kit/sanmon`）とサーバが決める。ここで独自に判定しない。** バトル1回の数もサーバが決める（送った数は使われない）。
 - **ぼうけんのバトルは、必ず `AdventureMode` の `startBattle` を通す**（スタミナの関門）。`setBattle({...})` を直接呼ばない。
+- **祠の熟達は「SANMON の中」か「単元アプリ・道場（サーバの status）」のどちらか（`shrineState` の `appMastery`）。祠の状態を出す所は `shrinesInTown(save, town.id, appMastery)` で すべて同じ値を渡す**（`shrineState` を直接呼ばない・数え方は kit の `sanmonTownMastery` だけ。`verify-shrine-mastery` が止める。`docs/BATTLE.md`）。
 - スタミナのきまりを変えたら、子どもむけの説明（`PortalStatusBar`）も直す。
 - **対戦のきまりは `data/partyDuel.ts` とサーバの2か所。** 数を変えるときは両方を変え、`node scripts/sim-party-duel.mjs` で確かめる。
 - **モンスターを足した・強さの式を変えたら `node scripts/export-duel-monsters.mjs` の SQL をサーバで流す。kit のカタログ（項目）を変えたら `node scripts/export-town-skills.mjs` で `sanmon_town_skill` を作り直す。**
