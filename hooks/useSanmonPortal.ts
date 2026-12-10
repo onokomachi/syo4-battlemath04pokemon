@@ -15,6 +15,7 @@ import {
 import { MATH_CATEGORIES } from '../constants';
 import { PORTAL, isPortalConfigured } from '../services/portal';
 import { useLevelCaps } from '../data/adventure/growth';
+import { appMasteryByUnit, type AppMasteryByUnit } from '../utils/shrineMastery';
 import { isDemo } from '../services/saveProfile';
 import { backoffDelay, jitter } from '../services/netPolicy';
 import {
@@ -37,6 +38,11 @@ export interface SanmonPortal {
   townCost: (townKey: string | null) => number;
   /** まだ開いていない町の単元名（MATH_CATEGORIES の name）。ぼうけん・デュエルで使う */
   lockedUnitNames: Set<string>;
+  /**
+   * 単元アプリ（＋スタミナ道場）で熟達した割合（単元名 → 割合・項目数）。祠の条件に使う（utils/shrineMastery.ts）。
+   * サーバの status から作る（新しい通信なし）。名乗っていない・読めていないあいだは空（祠は SANMON の中の熟達だけで数える）。
+   */
+  appMastery: AppMasteryByUnit;
   refresh: () => Promise<void>;
   /** 先生がそのモードを開いているか（PRISM の SANMON タブで学級ごとに決める）。読めないうちは開いている扱い */
   modeOpen: (key: SanmonModeKey) => boolean;
@@ -182,6 +188,8 @@ export function useSanmonPortal(): SanmonPortal {
     return new Set(MATH_CATEGORIES.map((c) => c.name).filter((n) => !open.has(n)));
   }, [units]);
 
+  const appMastery = useMemo(() => appMasteryByUnit(status), [status]);
+
   const spendForBattle = useCallback(async (reason: string) => {
     // おためし・体験：町のバトルは 台帳の 町のスタミナから使う。町の無いバトル（リーグ・デュエル）は これまでどおり スタミナなし
     if (trialLedgerActive()) {
@@ -223,7 +231,7 @@ export function useSanmonPortal(): SanmonPortal {
   const view: SanmonPortal = {
     student, loaded: !!status, stamina: status?.stamina ?? 0, earnedToday: status?.earnedToday ?? 0,
     towns: status?.towns ?? {}, staminaIn: (townKey: string | null) => staminaForTown(status, townKey),
-    units, lockedUnitNames, refresh, spendForBattle, ledgerMode: false,
+    units, lockedUnitNames, appMastery, refresh, spendForBattle, ledgerMode: false,
     townCost: (townKey: string | null) => sanmonBattleCost(status, townKey),
     modeOpen: (key: SanmonModeKey) => (trial ? trialOpen(key) : isModeOpen(modes, key)),
     modeLock: (key: SanmonModeKey) => (trial ? (trialOpen(key) ? null : 'たいけんばんでは つかえないよ')

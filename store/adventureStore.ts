@@ -19,6 +19,7 @@ import { ADVENTURE_TITLES, rankPoints, trainerRank, type AdventureTitleDef, type
 import { ALL_LEGENDS, legendsInTown, type LegendDef } from '../data/adventure/legends';
 import { TEAM_CHAPTERS, TEAM_HIDEOUT } from '../data/adventure/team';
 import { getAllMastery } from '../services/learningLogService';
+import { shrineUnitMastery, type AppMasteryByUnit } from '../utils/shrineMastery';
 import type { KidnappedRecord, OwnedMonster, TownDef } from '../data/adventure/adventureTypes';
 import { GROWTH_RULES, dailyEffective, levelCapOf, todayKey } from '../data/adventure/growth';
 import { GACHA_RULES, LEARNING_REWARDS, migrateOldStickers, rollGacha, type GachaPrize } from '../data/adventure/gacha';
@@ -991,8 +992,12 @@ export interface ShrineState {
  * 祠の状態。「その単元を制覇した」ことを条件にしている。
  * バッジを取っただけでは足りず、図鑑を8割埋め、問題で熟達している必要がある。
  * = その単元を本当に使いこなせた人にだけ姿を見せる。
+ *
+ * 熟達は、単元ごとに「SANMON の中の熟達」か「単元アプリ（＋スタミナ道場）の熟達」のどちらかで満たせる（2026-12-10。
+ * 判定は utils/shrineMastery.ts）。単元アプリ側はサーバの記録なので appMastery で渡す（名乗っていないときは渡さない＝SANMON の中だけ）。
+ * 画面で祠の状態を出す所は、すべて同じ appMastery を渡すこと（食いちがうと「光っているのに入れない」が起きる）。
  */
-export const shrineState = (save: AdventureSave, legend: LegendDef): ShrineState => {
+export const shrineState = (save: AdventureSave, legend: LegendDef, appMastery?: AppMasteryByUnit | null): ShrineState => {
   const taken = save.legends.includes(legend.id);
   const missing: string[] = [];
 
@@ -1031,18 +1036,16 @@ export const shrineState = (save: AdventureSave, legend: LegendDef): ShrineState
       missing.push(`${unit}の モンスターを あと${need - caught}体 つかまえる`);
     }
     const mastered = pool.filter(m => mastery[m.subtopic]?.mastered).length;
-    const needMastered = Math.max(2, Math.ceil(pool.length * 0.5));
-    if (mastered < needMastered) {
-      missing.push(`${unit}で あと${needMastered - mastered}項目 熟達する(5問れんぞく正解)`);
-    }
+    const unitMastery = shrineUnitMastery(unit, pool.length, mastered, appMastery);
+    if (unitMastery.message) missing.push(unitMastery.message);
   }
 
   return { legend, taken, ready: missing.length === 0, missing };
 };
 
 /** その町にある祠の状態一覧 */
-export const shrinesInTown = (save: AdventureSave, townId: string): ShrineState[] =>
-  legendsInTown(townId).map(l => shrineState(save, l));
+export const shrinesInTown = (save: AdventureSave, townId: string, appMastery?: AppMasteryByUnit | null): ShrineState[] =>
+  legendsInTown(townId).map(l => shrineState(save, l, appMastery));
 
 // ============================================================
 // テキトウ団
