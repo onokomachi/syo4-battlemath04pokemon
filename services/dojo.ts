@@ -24,10 +24,11 @@ import type { AppRoundDef, AppTestDef } from '../apps/types';
 import { PORTAL, isPortalConfigured } from './portal';
 import { loadAppRounds, loadAppTests, prefetchAppRounds } from './appRounds';
 import { isDemo } from './saveProfile';
+import { MASTERY_STREAK, bumpMastery, saneStreak, shownStreak } from './dojoMastery';
 import { trialLedgerActive, recordTrialDojo, trialDojoToday } from './trialLedger';
 
-/** 熟達＝5問れんぞくノーミス（単元アプリの progressStore と同じ） */
-export const MASTERY_STREAK = 5;
+/** 熟達＝5問れんぞくノーミス（単元アプリの progressStore と同じ。数え方は services/dojoMastery.ts） */
+export { MASTERY_STREAK };
 /** 1日に1項目で たまるスタミナの上限（サーバの _sanmon_pools_fold と同じ） */
 export const DAILY_SKILL_CAP = 5;
 /** 町のスタミナの上限（kit の SANMON_RULES.townCap と同じ） */
@@ -251,7 +252,12 @@ function readState(app: string): DojoState {
   const raw = trialLedgerActive() ? readLocal(trialStateKey(app)) : storageOf(app).getItem(stateKey(app));
   try {
     const st = (JSON.parse(typeof raw === 'string' ? raw : '') as { state?: DojoState }).state;
-    if (st) return { logs: st.logs ?? [], mastery: st.mastery ?? {}, review: st.review ?? {} };
+    if (st) {
+      // すでに端末にある つじつまの合わない れんぞく（attempts 1・5 など。種にしていた前の版の保存）は、数だけ小さくそろえる（解いた記録は消さない）
+      const mastery: Record<string, Mastery> = {};
+      for (const [k, m] of Object.entries(st.mastery ?? {})) mastery[k] = { ...m, perfectStreak: saneStreak(m) };
+      return { logs: st.logs ?? [], mastery, review: st.review ?? {} };
+    }
   } catch { /* 初めて */ }
   return { logs: [], mastery: {}, review: {} };
 }
@@ -290,12 +296,10 @@ export function recordDojo(app: string, itemKey: string, rec: Omit<Log, 'id' | '
   st.logs = [entry, ...st.logs].slice(0, 200);
   if (!rec.abandoned) {
     const seed = seeds.get(`${app}|${rec.skillId}`);
-    const prev = st.mastery[rec.skillId] ?? { attempts: 0, corrects: 0, perfectStreak: Math.min(seed?.perfect_streak ?? 0, MASTERY_STREAK) };
-    st.mastery[rec.skillId] = {
-      attempts: prev.attempts + 1,
-      corrects: prev.corrects + (rec.correct ? 1 : 0),
-      perfectStreak: rec.correct ? Math.min((prev.perfectStreak ?? 0) + 1, MASTERY_STREAK) : 0,
-    };
+    // れんぞくノーミスは、この端末で解いた分だけで数える（ほかの端末の数を種にしない。
+    // 種にすると attempts 1・perfect_streak 5 の行が サーバに入り、1問で熟達になっていた。2026-12-10）。
+    // 熟達は サーバが「どれかの端末の行が 5」で決める。ふくしゅうの予定（box）は つづけてよい（試行の数ではないので）
+    st.mastery[rec.skillId] = bumpMastery(st.mastery[rec.skillId], rec.correct);
     if (rec.moduleId !== 'mock-test' && rec.moduleId !== 'boss-battle') {
       const prevReview = st.review[rec.skillId]
         ?? (seed && seed.box != null && seed.next_due_ts != null
@@ -315,8 +319,10 @@ export function recordDojo(app: string, itemKey: string, rec: Omit<Log, 'id' | '
 /** つづけてノーミスの数（0〜1。アプリの足場の出し分けに使う） */
 export function dojoMasteryStreak(app: string, skillId: string): number {
   const m = readState(app).mastery[skillId];
-  const n = m ? (m.perfectStreak ?? 0) : Math.min(seeds.get(`${app}|${skillId}`)?.perfect_streak ?? 0, MASTERY_STREAK);
-  return Math.min(n / MASTERY_STREAK, 1);
+  const row = seeds.get(`${app}|${skillId}`);
+  // サーバの行（端末をまとめた値）も、正解数とあわせて つじつまを見る（正解が5問に足りない 5 は数えない）
+  const seed = row ? { attempts: row.attempts, corrects: row.corrects, perfectStreak: row.perfect_streak } : undefined;
+  return shownStreak(m, seed);
 }
 
 export function dojoTodaySkillCount(app: string, skillId: string): number {
