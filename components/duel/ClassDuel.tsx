@@ -18,23 +18,31 @@ import { BackIcon } from '../Icons';
 import PartyDuelBoard, { type PartyPhase } from './PartyDuelBoard';
 import { isDuelAnswerCorrect, problemFor } from './duelProblems';
 import { duelApi, joinSignal, clockOffset, withRetry, NetworkError, type DuelLobby, type DuelView } from '../../services/duel';
+import { backoffDelay, jitter } from '../../services/netPolicy';
 
 /** ターンの結果を見せる時間（サーバは結果のあと4秒で次のターンを始める。残りの1.5秒はカウントダウン） */
 const RESULT_MS = 2500;
 /**
- * 読みなおしの間かく（2026-11-19）。合図（Realtime）が つながっていれば、変わったときは合図で すぐ分かるので 少なくする
- * （教室の 30台が 同時に 読みなおすと Wi‑Fi が こむため）。つながらないときだけ 前と同じ 早さで読む。
+ * 読みなおしの間かく（2026-11-19 → 2026-12-10 にさらに へらした。通信障害対策。docs/DUEL.md）。
+ * 状態が変わったときは 合図（Realtime の broadcast）で すぐ分かる。合図が つながっているあいだの 読みなおしは
+ * 「合図が とどかなかったとき」のための 保険なので ゆっくり（対戦中 10秒・へや一覧 15秒）。
+ * 合図が つながらないときだけ 早く読む（対戦中 4秒・へや一覧 6秒）。どれも ±20% ばらつかせ、
+ * 通信が失敗しつづけたら 間を のばす（対戦中は 最大20秒・へや一覧は 最大30秒）。
+ * 対戦中の読みなおしは「まだいるよ」の知らせも兼ねる（サーバは 30秒 来ないと いなくなった あつかい）ので、10秒より 長くしない。
+ * 前は 対戦中 5秒／2秒・一覧 10秒／3秒だった（35人で 1分に 約 130回の sanmon_duel_state）。
  */
-const POLL_MS = 2000;
-const POLL_LIVE_MS = 5000;
-const LOBBY_POLL_MS = 3000;
-const LOBBY_POLL_LIVE_MS = 10000;
+const POLL_MS = 4000;
+const POLL_LIVE_MS = 10000;
+const POLL_CAP_MS = 20000;
+const LOBBY_POLL_MS = 6000;
+const LOBBY_POLL_LIVE_MS = 15000;
+const LOBBY_POLL_CAP_MS = 30000;
 /** へやを作る・入る前に セーブを送るのを 待つ 上限（遅い回線で ずっと止まらないように。送れなければ前のセーブで続ける） */
 const SAVE_WAIT_MS = 6000;
 /** これより長く 返事を待っていたら「つうしんちゅう」と出す */
 const SLOW_MS = 1200;
 
-const pushSaveQuick = () => Promise.race([pushSave().catch(() => {}), new Promise<void>((r) => setTimeout(r, SAVE_WAIT_MS))]);
+const pushSaveQuick = () => Promise.race([pushSave({ force: true }).catch(() => {}), new Promise<void>((r) => setTimeout(r, SAVE_WAIT_MS))]);
 
 export interface ClassDuelProps {
   studentId: string;
@@ -82,9 +90,13 @@ const ClassDuel: React.FC<ClassDuelProps> = ({
   const pollingRef = useRef(false);
   const againRef = useRef(false);
   const refreshRef = useRef<() => Promise<void>>(async () => {});
+  /** 読みなおしが つづけて失敗した回数（間をのばすため）と、いまの view（合図の送りどきを見るため） */
+  const failsRef = useRef(0);
+  const viewRef = useRef<DuelView | null>(null);
   const finishedRef = useRef<string | null>(null);
   const answeringStartRef = useRef<number>(0);
 
+  viewRef.current = view;
   const myMons = uids.map((u) => owned.find((o) => o.uid === u)).filter((o): o is NonNullable<typeof o> => !!o);
 
   const accept = useCallback((v: DuelView, sentAt: number) => {
@@ -98,11 +110,12 @@ const ClassDuel: React.FC<ClassDuelProps> = ({
       const l = await duelApi.list(studentId);
       setLobby(l);
       setPollFails(0);
+      failsRef.current = 0;
       // 続きの部屋があれば戻る（まちがえて閉じた・リロードした）。古い形の部屋は続けない
       if (l.mine?.party_size) setView((cur) => cur ?? l.mine);
       return l;
     } catch (e) {
-      if (e instanceof NetworkError) setPollFails((n) => n + 1); else setError((e as Error).message);
+      if (e instanceof NetworkError) { setPollFails((n) => n + 1); failsRef.current += 1; } else setError((e as Error).message);
       return null;
     }
   }, [studentId]);
@@ -116,7 +129,10 @@ const ClassDuel: React.FC<ClassDuelProps> = ({
         pollingRef.current = true;
         try { await loadLobby(); } finally { pollingRef.current = false; }
       }
-      if (!stop) t = setTimeout(loop, lobbySignalRef.current?.live() ? LOBBY_POLL_LIVE_MS : LOBBY_POLL_MS);
+      if (!stop) {
+        const base = lobbySignalRef.current?.live() ? LOBBY_POLL_LIVE_MS : LOBBY_POLL_MS;
+        t = setTimeout(loop, failsRef.current > 0 ? backoffDelay(failsRef.current, base, LOBBY_POLL_CAP_MS) : jitter(base));
+      }
     };
     void loop();
     return () => { stop = true; clearTimeout(t); };
@@ -138,12 +154,18 @@ const ClassDuel: React.FC<ClassDuelProps> = ({
     againRef.current = false;
     const sentAt = Date.now();
     try {
-      accept(await duelApi.state(studentId, view.id), sentAt);
+      const v = await duelApi.state(studentId, view.id);
+      // 読みなおしで ターンや状態が進んでいたら（しめきりで サーバが進めた・相手の答えで進んだ）、相手にも合図する
+      // （相手は 10秒ごとの保険の読みなおしを またずに 分かる。合図を受けた側は 変わっていなければ 送らないので くりかえさない）
+      const cur = viewRef.current;
+      if (cur && (v.round !== cur.round || v.status !== cur.status)) signalRef.current?.ping();
+      accept(v, sentAt);
       setPollFails(0);
+      failsRef.current = 0;
       setError(null);
     } catch (e) {
       // 通信の失敗は 次の読みなおしで とりもどせるので、エラーの文は出さず「つうしんが よわい」だけ出す
-      if (e instanceof NetworkError) setPollFails((n) => n + 1); else setError((e as Error).message);
+      if (e instanceof NetworkError) { setPollFails((n) => n + 1); failsRef.current += 1; } else setError((e as Error).message);
     } finally {
       pollingRef.current = false;
       if (againRef.current) { againRef.current = false; setTimeout(() => { void refreshRef.current(); }, 0); }
@@ -167,9 +189,12 @@ const ClassDuel: React.FC<ClassDuelProps> = ({
     let t: ReturnType<typeof setTimeout>;
     const loop = async () => {
       await refresh();
-      if (!stop) t = setTimeout(loop, signalRef.current?.live() ? POLL_LIVE_MS : POLL_MS);
+      if (!stop) {
+        const base = signalRef.current?.live() ? POLL_LIVE_MS : POLL_MS;
+        t = setTimeout(loop, failsRef.current > 0 ? backoffDelay(failsRef.current, base, POLL_CAP_MS) : jitter(base));
+      }
     };
-    t = setTimeout(loop, POLL_MS);
+    t = setTimeout(loop, jitter(POLL_MS));
     return () => { stop = true; clearTimeout(t); };
   }, [view?.id, view?.status, refresh]); // eslint-disable-line react-hooks/exhaustive-deps
 

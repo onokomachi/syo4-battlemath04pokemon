@@ -16,6 +16,7 @@ import { MATH_CATEGORIES } from '../constants';
 import { PORTAL, isPortalConfigured } from '../services/portal';
 import { useLevelCaps } from '../data/adventure/growth';
 import { isDemo } from '../services/saveProfile';
+import { backoffDelay, jitter } from '../services/netPolicy';
 import {
   trialLedgerActive, getTrialLedger, subscribeTrialLedger, spendTrialBattle, ledgerUnits, earnedTodayTotal, SANMON_TRIAL_RULES,
 } from '../services/trialLedger';
@@ -71,6 +72,25 @@ function schoolHoursOnly(modes: SanmonModes, key: SanmonModeKey): boolean {
 const studentLocked = (modes: SanmonModes, key: SanmonModeKey) =>
   !isModeOpen(modes, key) && (modes as SanmonModes & { _student_lock?: boolean })._student_lock === true;
 
+/**
+ * 読みなおし（スタミナ・町・モード）の間かくのきまり（2026-12-10。通信障害対策。docs/PORTAL.md）。
+ * バトルを出るたび・画面にもどるたびに status と modes を 2本 読んでいたので、
+ *  ・同じ読みなおしが 重なったら 1本にまとめる
+ *  ・スタミナ・町（sanmon_status）は 8秒以内に 読んだなら 読まない。モード（sanmon_modes）は 30秒以内なら 読まない
+ *  ・画面にもどったとき（visibilitychange）は、60秒以上 はなれていたときだけ
+ * 「バトルを始める」ときのスタミナ（spendForBattle）は force で すぐ読む（モードは読まない。スタミナを使っても モードは変わらない）。
+ */
+const STATUS_MIN_GAP_MS = 8_000;
+const MODES_MIN_GAP_MS = 30_000;
+const VISIBLE_MIN_AWAY_MS = 60_000;
+/** モードの定期読みなおし（開いているあいだ）。ばらつきつき・失敗したら間をのばす（最大5分） */
+const MODES_POLL_MS = 120_000;
+const MODES_POLL_CAP_MS = 300_000;
+let statusAt = 0;
+let modesAt = 0;
+let hiddenAt = 0;
+let refreshInflight: Promise<void> | null = null;
+
 export function useSanmonPortal(): SanmonPortal {
   const [student, setStudent] = useState<StudentIdentity | null>(() => getStudent());
   const [status, setStatus] = useState<SanmonStatus | null>(null);
@@ -85,34 +105,67 @@ export function useSanmonPortal(): SanmonPortal {
   const trial = isTrial();
   const trialOpen = (key: SanmonModeKey) => key !== 'class_duel' && trialAllows(key, portalCfg);
 
-  const refresh = useCallback(async () => {
+  const refreshInner = useCallback(async (force: boolean, withModes: boolean) => {
     const s = getStudent();
     if (!isPortalConfigured || !s) { setStatus(null); setModes({}); useLevelCaps.getState().setShards(null); return; }
-    const [r, m] = await Promise.all([fetchSanmonStatus(PORTAL, s.studentId), fetchSanmonModes(PORTAL, s.studentId)]);
-    if (r.ok) {
-      setStatus(r.status);
-      // モンスターのレベルの上限（単元のかけら）。サーバの記録から決める
-      useLevelCaps.getState().setShards(sanmonShards(r.status));
+    const t = Date.now();
+    const needStatus = force || t - statusAt >= STATUS_MIN_GAP_MS;
+    const needModes = withModes && (force || t - modesAt >= MODES_MIN_GAP_MS);
+    if (!needStatus && !needModes) return;
+    if (needStatus) statusAt = t;
+    if (needModes) modesAt = t;
+    const [r, m] = await Promise.all([
+      needStatus ? fetchSanmonStatus(PORTAL, s.studentId) : Promise.resolve(null),
+      needModes ? fetchSanmonModes(PORTAL, s.studentId) : Promise.resolve(null),
+    ]);
+    if (r) {
+      if (r.ok) {
+        setStatus(r.status);
+        // モンスターのレベルの上限（単元のかけら）。サーバの記録から決める
+        useLevelCaps.getState().setShards(sanmonShards(r.status));
+      } else statusAt = 0; // 読めなかったら 次は すぐ読んでよい（失敗の間かくは 呼ぶ側で）
     }
-    if (m.ok) setModes(m.modes);
+    if (m) { if (m.ok) setModes(m.modes); else modesAt = 0; }
   }, []);
+  /** 同じ読みなおしが重なったら 1本にまとめる */
+  const refreshWith = useCallback((force: boolean, withModes: boolean) => {
+    // 読んでいる最中なら 重ねない。ただし force（スタミナを使った直後）は その読みなおしが終わってから もう一度
+    if (refreshInflight) return force ? refreshInflight.then(() => refreshInner(true, withModes)) : refreshInflight;
+    const p = refreshInner(force, withModes).finally(() => { if (refreshInflight === p) refreshInflight = null; });
+    refreshInflight = p;
+    return p;
+  }, [refreshInner]);
+  const refresh = useCallback(() => refreshWith(false, true), [refreshWith]);
 
-  useEffect(() => { void refresh(); }, [refresh, student?.studentId]);
-  // 平日モード（授業の時間）は時刻で開け閉めが変わるので、開いているあいだは2分ごとにモードだけ読みなおす（サーバの時計で決まる）
+  // 名乗りが決まった・変わったときは かならず読む
+  useEffect(() => { statusAt = 0; modesAt = 0; void refreshWith(true, true); }, [refreshWith, student?.studentId]);
+  // 平日モード（授業の時間）は時刻で開け閉めが変わるので、開いているあいだは2分ごと（ばらつきつき）にモードだけ読みなおす（サーバの時計で決まる）。
+  // 読めなかったら 間をのばす（5秒ではなく 2分 → 4分 → 5分）
   useEffect(() => {
     if (!isPortalConfigured || !student) return;
-    const t = setInterval(() => {
-      if (document.hidden) return;
-      void fetchSanmonModes(PORTAL, student.studentId).then((m) => { if (m.ok) setModes(m.modes); });
-    }, 120_000);
-    return () => clearInterval(t);
+    let stop = false;
+    let fails = 0;
+    let t: ReturnType<typeof setTimeout>;
+    const loop = async () => {
+      if (!document.hidden) {
+        const m = await fetchSanmonModes(PORTAL, student.studentId);
+        if (m.ok) { setModes(m.modes); modesAt = Date.now(); fails = 0; } else fails += 1;
+      }
+      if (!stop) t = setTimeout(loop, fails > 0 ? backoffDelay(fails, MODES_POLL_MS, MODES_POLL_CAP_MS) : jitter(MODES_POLL_MS));
+    };
+    t = setTimeout(loop, jitter(MODES_POLL_MS));
+    return () => { stop = true; clearTimeout(t); };
   }, [student]);
-  // 単元アプリで頑張ってから戻ってきたときに、スタミナと町を読みなおす
+  // 単元アプリで頑張ってから戻ってきたときに、スタミナと町を読みなおす（60秒以上はなれていたときだけ）
   useEffect(() => {
-    const onVis = () => { if (!document.hidden) void refresh(); };
+    const onVis = () => {
+      if (document.hidden) { hiddenAt = Date.now(); return; }
+      if (hiddenAt && Date.now() - hiddenAt < VISIBLE_MIN_AWAY_MS) return;
+      void refreshWith(false, true);
+    };
     document.addEventListener('visibilitychange', onVis);
     return () => document.removeEventListener('visibilitychange', onVis);
-  }, [refresh]);
+  }, [refreshWith]);
 
   // 名乗っていない（デモでない）ときは、サーバではなく 端末の台帳で 町とスタミナを数える（2026-11-26。サーバには送らない）
   const trialMode = !student && trialLedgerActive();
@@ -147,7 +200,7 @@ export function useSanmonPortal(): SanmonPortal {
     const r = await spendStamina(PORTAL, s.studentId, eventId, cost, reason);
     if (r.stamina != null) setStatus((st) => (st ? { ...st, stamina: r.stamina! } : st));
     // 町のスタミナも変わるので読みなおす（バトルを始めるときだけ。1回 数十ms）
-    if (r.ok) { void refresh(); return { ok: true }; }
+    if (r.ok) { void refreshWith(true, false); return { ok: true }; }
     // サーバがことわった（そのモードが閉じている＝授業の時間・先生が閉じた）ときは、モードを読みなおす。
     // 閉じていれば App がメニューにもどす（2026-11-09）。sanmon_spend は reason でモードを見分ける
     if (r.stamina == null) {
@@ -165,7 +218,7 @@ export function useSanmonPortal(): SanmonPortal {
       return { ok: false, message: `スタミナが たりないよ（この町 ${t}・共通 ${r.stamina}。バトルには ${cost}）。この町の 単元アプリで れんしゅう・本番テスト・実力の階段を すると、この町の スタミナが たまるよ` };
     }
     return { ok: false, message: `スタミナが たりないよ（共通 ${r.stamina}・バトルには ${SANMON_RULES.battleCost}）。実力の階段の はじめての段・はじめての熟達で 共通スタミナが たまるよ` };
-  }, [refresh, status]);
+  }, [refreshWith, status]);
 
   const view: SanmonPortal = {
     student, loaded: !!status, stamina: status?.stamina ?? 0, earnedToday: status?.earnedToday ?? 0,
