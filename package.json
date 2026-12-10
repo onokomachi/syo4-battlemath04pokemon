@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "platform": "learning-app-kit-platform check",
     "prebuild": "npm run platform",
-    "check": "npm run platform && npx tsc --noEmit && node scripts/make-webp.mjs --check && node scripts/verify-app-rounds.mjs && node scripts/check-trial-ledger.mjs && node scripts/verify-dojo-mastery.mjs && node scripts/sim-party-duel.mjs && npm run build && node scripts/audit-problems.mjs",
+    "check": "npm run platform && npx tsc --noEmit && node scripts/make-webp.mjs --check && node scripts/verify-app-rounds.mjs && node scripts/check-trial-ledger.mjs && node scripts/verify-dojo-mastery.mjs && node scripts/check-net-policy.mjs && node scripts/sim-party-duel.mjs && npm run build && node scripts/audit-problems.mjs",
     "sync-apps": "node scripts/sync-app-sources.mjs"
   },
   "dependencies": {

@@ -12,6 +12,7 @@ import { flushEvents, getStudent, type LogLike } from 'learning-app-kit/sync';
 import { saveSanmonSave, loadSanmonSave, SANMON_APP_ID } from 'learning-app-kit/sanmon';
 import { MATH_CATEGORIES, UNIT_KEYS } from '../constants';
 import { getProblemLogs, getTestRecords } from './learningLogService';
+import { backoffDelay, jitter } from './netPolicy';
 
 const env = ((import.meta as { env?: Record<string, string | undefined> }).env) ?? {};
 
@@ -59,15 +60,29 @@ function toLogs(): LogLike[] {
 }
 
 let timer: ReturnType<typeof setTimeout> | null = null;
-/** まだ送っていない記録を送る（少しまとめてから）。失敗しても次の機会に送り直す */
+/** 記録の送信が つづけて失敗した回数（504 など）。成功したら 0 */
+let syncFails = 0;
+/** 失敗したときの やり直し：5秒 → 10 → 20 … 最大2分（ばらつきつき。いっせいに やり直さない。docs/PORTAL.md） */
+const SYNC_RETRY_BASE_MS = 5000;
+const SYNC_RETRY_CAP_MS = 120_000;
+/** まだ送っていない記録を送る（少しまとめてから）。失敗しても間をのばして送り直す（kit の記録の送信は 成功したところまでを 端末が覚えている） */
 export function syncLearningToPortal(wait = 2000): void {
   if (!isPortalConfigured) return;
   // おためし（学級コードなし）は送らない。kit は名乗っていない端末の記録も「端末のもの」として送り、
   // あとで学級コードを入れたときに その子の記録に まとめる（claim_device）ので、送ると「記録が残らない」約束がやぶれる。
   // おためしの記録は おためしのセーブ（services/saveProfile.ts）の中にだけ残る
   if (!getStudent()) return;
+  // 失敗がつづいているあいだは、記録がふえるたびに送らず、バックオフの間かくを まもる（wait が 0 の「画面を閉じる」ときは すぐ送る）
+  const w = wait === 0 ? 0 : Math.max(jitter(wait), syncFails > 0 ? backoffDelay(syncFails - 1, SYNC_RETRY_BASE_MS, SYNC_RETRY_CAP_MS) : 0);
   if (timer) clearTimeout(timer);
-  timer = setTimeout(() => { timer = null; void flushEvents(PUSH, toLogs()); }, wait);
+  timer = setTimeout(() => {
+    timer = null;
+    void flushEvents(PUSH, toLogs()).then((r) => {
+      if (r.ok) { syncFails = 0; return; }
+      syncFails += 1;
+      syncLearningToPortal(SYNC_RETRY_BASE_MS);
+    }, () => { syncFails += 1; syncLearningToPortal(SYNC_RETRY_BASE_MS); });
+  }, w);
 }
 
 /* ---------------- セーブデータ ---------------- */
@@ -95,17 +110,41 @@ function collectSave(): Record<string, string> {
 let lastSent = '';
 /** サーバのセーブを見ているあいだは送らない（古いセーブで 新しいセーブを上書きしないため） */
 let checkingRemote = false;
+/**
+ * セーブの送りかたのきまり（2026-12-10。通信障害対策。docs/PORTAL.md）：
+ *  ・成功したら、次は 30秒あける（バトル中は 10秒ごとに 変わるが、毎回 数十KB〜40万バイトを 送らない）。
+ *  ・失敗したら（サイズ上限・504 など）、15秒 → 30 → 60 … 最大10分 あける（前は 失敗しても 10秒・60秒ごとに 同じ本文を 送りつづけた）。
+ *  ・force（へやを作る・入る前／画面を閉じるとき）は あけない（ただし 失敗中は 5秒に1回まで）。
+ */
+const SAVE_MIN_GAP_MS = 30_000;
+const SAVE_RETRY_BASE_MS = 15_000;
+const SAVE_RETRY_CAP_MS = 600_000;
+const SAVE_FORCE_GAP_MS = 5_000;
+let saveFails = 0;
+let saveNextAt = 0;
+let saveLastTry = 0;
 /** セーブデータをサーバへ。中身が変わっていなければ送らない */
-export async function pushSave(): Promise<void> {
+export async function pushSave(opts: { force?: boolean } = {}): Promise<void> {
   const s = getStudent();
   if (!isPortalConfigured || !s || checkingRemote) return;
+  const nowMs = Date.now();
+  if (opts.force) { if (saveFails > 0 && nowMs - saveLastTry < SAVE_FORCE_GAP_MS) return; }
+  else if (nowMs < saveNextAt) return;
   const data = collectSave();
   const body = JSON.stringify(data);
   if (body === lastSent) return;
+  saveLastTry = nowMs;
   const savedAt = Date.now();
-  if (await saveSanmonSave(PORTAL, s.studentId, { savedAt, keys: data })) {
+  let ok = false;
+  try { ok = await saveSanmonSave(PORTAL, s.studentId, { savedAt, keys: data }); } catch { ok = false; }
+  if (ok) {
     lastSent = body;
+    saveFails = 0;
+    saveNextAt = Date.now() + jitter(SAVE_MIN_GAP_MS);
     try { localStorage.setItem(SAVED_AT, String(savedAt)); } catch { /* noop */ }
+  } else {
+    saveFails += 1;
+    saveNextAt = Date.now() + backoffDelay(saveFails - 1, SAVE_RETRY_BASE_MS, SAVE_RETRY_CAP_MS);
   }
 }
 

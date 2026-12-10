@@ -31,3 +31,5 @@ reference/
 
 # スプライト作り直しの一時リスト(check-sprites.mjs が毎回書き出す)
 scripts/redo.txt
+scripts/load-test.students.json
+scripts/load-test-out/

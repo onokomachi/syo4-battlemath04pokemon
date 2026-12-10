@@ -49,3 +49,32 @@
   **番号ごとの停止**（2026-11-09。PRISM の SANMON タブで先生が番号を押す。SQL は class-portal-teacher の `supabase/sql/2026-11-09-sanmon-student-lock.sql`）：サーバの `sanmon_modes` がゲームの4つを false＋`_student_lock: true` で返す。
   ここでは「せんせいと おはなししてね」を出すだけ（`useSanmonPortal` の `studentLocked`。理由は出さない）。メニューにもどすのは上と同じ effect。
   サーバでも、バトルのスタミナ（`sanmon_spend`）がモードを確かめる（reason で見分ける：`speed_duel`→speed、`monster_duel`→monster、ほか→adventure。SQL は `supabase-sql/2026-11-09-sanmon-spend-mode-check.sql`）。ことわられたらモードを読みなおす（`useSanmonPortal` の `spendForBattle`）。
+
+## 通信の間かくのきまり（2026-12-10。通信障害対策）
+無料プラン（小さな共有CPU）で 1学級（約35人）が 対戦・ぼうけんをして 全通信が 504 になった（2026-12-09・12-10。原因と DB の直しは class-portal-teacher の `docs/DATA.md`）。回数そのものは 毎分 約450 で、重かったのは サーバの計算だが、アプリも **回数を へらし・いっせいに動かさず・失敗したら 間をのばす**。数のきまりは `services/netPolicy.ts`（検査 `scripts/check-net-policy.mjs`。`npm run check` に入っている）。**ここの数を変えたら この表も直す。**
+| 通信 | 間かく・まとめかた | 失敗したとき |
+|---|---|---|
+| 学習の記録（`sync_events`。`syncLearningToPortal`） | 答えたあと 2秒（±20%）まとめて 1回。画面を閉じるときは すぐ | 5秒 → 10 → 20 … 最大2分（±25%）で やり直す。記録は 端末が「送れたところまで」を覚えている（kit） |
+| セーブ（`sanmon_save_put`。`pushSave`） | 成功したら 次は **30秒あける**。バトル中の 10秒ごと・60秒ごとの 呼び出しは この間は 送らない。へやを作る・入る前と 画面を閉じるときは force（あけない） | 15秒 → 30 → 60 … 最大10分。force も 失敗中は 5秒に1回まで。**同じ約40万バイトを 毎回 送りつづけない** |
+| スタミナ・町（`sanmon_status`）・モード（`sanmon_modes`）の読みなおし（`useSanmonPortal`） | 重なったら 1本。status は 8秒以内・modes は 30秒以内に 読んでいれば 読まない。画面にもどったときは **60秒以上 はなれていたときだけ**。バトルを始めたときは status だけ（modes は 読まない） | モードの定期読みなおし（2分ごと・±20%）は 失敗したら 4分 → 5分に のばす |
+| クラス対戦（`ClassDuel`。`docs/DUEL.md`） | 対戦中 **10秒**（合図が つながらないときだけ 4秒）・へや一覧 **15秒**（同 6秒）。±20%。変わったときは 合図（Realtime の broadcast）で すぐ | 失敗がつづいたら 間をのばす（対戦中は 最大20秒・一覧は 最大30秒） |
+| `app_open_for`・`portal_app_config` | kit が出す（SANMON は 直接 呼ばない）。kit の 開け閉めの覚え（`openCache`。60秒は通信しない）を取りこむと へる | kit |
+- **対戦中の読みなおしは「まだいるよ」の知らせも兼ねる**（サーバは 30秒 来ないと いなくなった あつかい）。10秒より 長くしない。
+- 失敗を「また すぐ」で 送り直さない（35人が いっせいに やり直して つまりを ひどくする）。やり直しには かならず ばらつき（`jitter`・`backoffDelay`）を入れる。
+- 見積もり（`node scripts/load-test.mjs --dry`。通信なし）：35人 1分あたり 修正前 約630回／修正後 約500回（−20%）、140人 約2500回／約1900回（−24%）。対戦中の `sanmon_duel_state` は 半分ちかくに。
+
+## 負荷テスト（`scripts/load-test.mjs`。2026-12-10）
+N人の子どもが SANMON の ぼうけん・クラス対戦・記録の送信を するのと 同じ順番・間かくで、**本物の関数**を呼ぶ。毎分の 成功・失敗・かかった時間（p50/p95/max）を出す。**本番のサーバに負荷をかけるので、先生の了解のあと 授業のない時間に 流す。**
+```bash
+node scripts/load-test.mjs --dry --n 35 --profile new      # 空まわし：通信なし・仮想の時計。回数の見こみだけ（--profile old で修正前の間かく）
+node scripts/load-test.mjs --n 1 --minutes 0.5 --confirm-prod --duel-share 0     # 1人・30秒（動作確認）
+node scripts/load-test.mjs --n 2 --minutes 2 --confirm-prod --duel-share 1       # 2人（クラス対戦の通しの確認）
+node scripts/load-test.mjs --n 35 --minutes 8 --confirm-prod --out scripts/load-test-out   # 本番 35人・8分
+node scripts/load-test.mjs --n 70 --minutes 8 --confirm-prod ...                          # 70人 → 140人 と 少しずつ
+```
+- 接続先・キー：`.env.local`（`VITE_SUPABASE_URL`・`VITE_SUPABASE_PUBLISHABLE_KEY`）か 環境変数 `LT_SUPABASE_URL`・`LT_SUPABASE_KEY`。`--confirm-prod` が無いと（`--dry` 以外は）動かない。
+- **使うのは デモの学級（`classes.is_demo`）の子だけ。** 子の id は `scripts/load-test.students.json`（git に入れない）。作りかた：`select jsonb_build_object('class','demo','ids', jsonb_agg(s.id order by s.number)) from students s join classes c on c.id = s.class_id where c.is_demo;`。デモの子は 31人なので、**N が 31 をこえたら 同じ子を 共有**（クラス対戦は 同じ子が 同時に 2試合に ならないよう 順番にする。対戦の人数は 31人ぶんが上限）。
+- 子ひとり＝仮想の端末1台（`device_key` は `loadtest-<実行ID>-<番号>`）。記録は `lt-…`・module_id `div1`・label「バトル：負荷テスト…」（スタミナの計算には入らない形）。デモの子の セーブには 合成のセーブ（`--save-kb` 大きさ）を 入れる（モンスターが 要るため。デモの子は ふだん セーブを 持たない）。
+- 毎分の表は「通信・成功・失敗（504・5xx・時間切れ・他）・p50/p95/max」。サーバが 4xx で ことわったもの（スタミナ不足・へやが しまった）は 失敗に数えない。時間切れは 15秒。`--out DIR` に JSON。
+- **流したあとは `scripts/load-test-cleanup.sql`**（`device_key` が `loadtest-` ではじまる記録・`lt-battle-` のスタミナ・デモの学級の対戦の部屋とセーブだけ消す。本物の学級には さわらない）。
+- 子どもの動きの数（バトル 12〜25秒に1問・対戦 5〜8ターン・画面にもどる 約100秒に1回・クラス対戦の割合 `--duel-share`）は 2026-12-10 の通信（1人 毎分 約11回。関数の内訳は docs 下の表）に ちかづけた 見積もり。実際の授業と ずれたら `--duel-share`・`--visit-sec` で 合わせる。

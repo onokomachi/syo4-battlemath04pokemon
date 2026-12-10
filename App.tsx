@@ -177,7 +177,7 @@ const App: React.FC = () => {
     if (gameState !== 'monster_duel_setup') return;
     void loadClassDuel().catch(() => {});
     void loadCpuPartyDuel().catch(() => {});
-    void pushSave();
+    void pushSave({ force: true });
   }, [gameState]);
   /** モンスター対戦（コンピュータ）のパーティ */
   const [cpuParty, setCpuParty] = useState<DuelMon[] | null>(null);
@@ -344,7 +344,7 @@ const App: React.FC = () => {
     // 古いセーブのまま遊べてしまい、そのセーブをサーバへ送って 新しい進み具合（レベル）を上書きしていた。
     // サーバの方が新しければ 取りこんで読みなおす。新しくなければ ふつうに続ける。
     const onHide = () => {
-      if (document.hidden) { syncLearningToPortal(0); void pushSave(); return; }
+      if (document.hidden) { syncLearningToPortal(0); void pushSave({ force: true }); return; }
       void pullSaveIfNewer().then((pulled) => { if (pulled) window.location.reload(); });
     };
     document.addEventListener('visibilitychange', onHide);
@@ -354,7 +354,7 @@ const App: React.FC = () => {
   // 名乗りが決まったら：別の端末で遊んだ続きがあれば取りこむ（取りこんだら読みなおす）。たまっていた記録も送る
   useEffect(() => {
     if (!portal.student) return;
-    void pullSaveIfNewer().then((pulled) => { if (pulled) window.location.reload(); else void pushSave(); });
+    void pullSaveIfNewer().then((pulled) => { if (pulled) window.location.reload(); else void pushSave({ force: true }); });
     syncLearningToPortal(500);
   }, [portal.student?.studentId]);
 
