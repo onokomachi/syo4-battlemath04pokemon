@@ -273,6 +273,107 @@
         "lib/sound.ts",
         "store/progressStore.ts"
       ]
+    },
+    "ookiikazu": {
+      "repo": "syo4-ookiikazunosikumi",
+      "files": [
+        "components/figs/FigView.tsx",
+        "components/figs/NumberLine.tsx",
+        "components/figs/PlaceTable.tsx",
+        "components/modules/ErrorHunterModule.tsx",
+        "components/modules/MockTestModule.tsx",
+        "components/rounds/CardsRound.tsx",
+        "components/rounds/HissanRound.tsx",
+        "components/rounds/KufuuRound.tsx",
+        "components/rounds/LevelRound.tsx",
+        "components/rounds/PlaceRound.tsx",
+        "components/rounds/QuestionRound.tsx",
+        "components/rounds/TableRound.tsx",
+        "components/rounds/core.tsx",
+        "components/shared/Keypad.tsx",
+        "components/shared/NumberEntry.tsx",
+        "lib/errorHunter.ts",
+        "lib/jpnum.ts",
+        "lib/levels.ts",
+        "lib/missTypes.ts",
+        "lib/praise.ts",
+        "lib/problems.ts",
+        "lib/problemsSpecial.ts",
+        "lib/testConfig.ts"
+      ],
+      "shims": [
+        "components/ui/primitives.tsx",
+        "components/shared/AppShell.tsx",
+        "lib/sound.ts",
+        "store/progressStore.ts"
+      ]
+    },
+    "oresen": {
+      "repo": "syo4-oresenngurafutohyou",
+      "files": [
+        "components/figs/ComboSvg.tsx",
+        "components/figs/FigView.tsx",
+        "components/figs/GraphSvg.tsx",
+        "components/figs/TableFig.tsx",
+        "components/modules/ErrorHunterModule.tsx",
+        "components/modules/MockTestModule.tsx",
+        "components/rounds/LevelRound.tsx",
+        "components/rounds/PlotRound.tsx",
+        "components/rounds/QuestionRound.tsx",
+        "components/rounds/SegRound.tsx",
+        "components/rounds/TallyRound.tsx",
+        "components/rounds/core.tsx",
+        "components/shared/Keypad.tsx",
+        "components/shared/NumberEntry.tsx",
+        "lib/errorHunter.ts",
+        "lib/graphData.ts",
+        "lib/levels.ts",
+        "lib/missTypes.ts",
+        "lib/praise.ts",
+        "lib/problems.ts",
+        "lib/problemsSpecial.ts",
+        "lib/rand.ts",
+        "lib/testConfig.ts"
+      ],
+      "shims": [
+        "components/ui/primitives.tsx",
+        "components/shared/AppShell.tsx",
+        "lib/sound.ts",
+        "store/progressStore.ts"
+      ]
+    },
+    "kakudo": {
+      "repo": "syo4-kakunoookisa",
+      "files": [
+        "components/figs/FigView.tsx",
+        "components/figs/ProtractorSvg.tsx",
+        "components/modules/ErrorHunterModule.tsx",
+        "components/modules/MockTestModule.tsx",
+        "components/rounds/DrawRound.tsx",
+        "components/rounds/LevelRound.tsx",
+        "components/rounds/MeasureRound.tsx",
+        "components/rounds/QuestionRound.tsx",
+        "components/rounds/core.tsx",
+        "components/shared/Keypad.tsx",
+        "components/shared/NumberEntry.tsx",
+        "lib/angleGeom.ts",
+        "lib/errorHunter.ts",
+        "lib/figBuild.ts",
+        "lib/figs.ts",
+        "lib/levels.ts",
+        "lib/missTypes.ts",
+        "lib/praise.ts",
+        "lib/problems.ts",
+        "lib/problemsSpecial.ts",
+        "lib/protractorLayout.ts",
+        "lib/testConfig.ts"
+      ],
+      "shims": [
+        "components/ui/primitives.tsx",
+        "components/shared/AppShell.tsx",
+        "lib/sound.ts",
+        "store/progressStore.ts"
+      ]
     }
   }
 }

@@ -23,6 +23,9 @@ export const APP_ROUND_LOADERS: Record<string, () => Promise<AppRounds>> = {
   gaisu: () => import('./gaisu/sanmon').then((m) => m.GAISU_ROUNDS),
   hissan: () => import('./hissan/sanmon').then((m) => m.HISSAN_ROUNDS),
   bai: () => import('./bai/sanmon').then((m) => m.BAI_ROUNDS),
+  ookiikazu: () => import('./ookiikazu/sanmon').then((m) => m.OOKIIKAZU_ROUNDS),
+  oresen: () => import('./oresen/sanmon').then((m) => m.ORESEN_ROUNDS),
+  kakudo: () => import('./kakudo/sanmon').then((m) => m.KAKUDO_ROUNDS),
 };
 
 /** 本番テスト（スタミナ道場）。アプリごと別のかたまり（れんしゅう・バトルの解答画面を重くしないため） */
@@ -37,4 +40,7 @@ export const APP_TEST_LOADERS: Record<string, () => Promise<AppTestDef[]>> = {
   suihei: () => import('./suihei/sanmonTest').then((m) => m.SUIHEI_TESTS),
   bunsuu4: () => import('./bunsuu4/sanmonTest').then((m) => m.BUNSUU4_TESTS),
   syousu: () => import('./syousu/sanmonTest').then((m) => m.SYOUSU_TESTS),
+  ookiikazu: () => import('./ookiikazu/sanmonTest').then((m) => m.OOKIIKAZU_TESTS),
+  oresen: () => import('./oresen/sanmonTest').then((m) => m.ORESEN_TESTS),
+  kakudo: () => import('./kakudo/sanmonTest').then((m) => m.KAKUDO_TESTS),
 };
