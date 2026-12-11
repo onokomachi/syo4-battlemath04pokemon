@@ -94,6 +94,12 @@ export interface AdventureSave {
   rewardLog?: RewardLog;
   /** 熟達のコインをもらったサブトピック（同じ項目で2回もらわない） */
   masteryCoined?: string[];
+  /**
+   * 一度でも条件を満たして「挑める」になった祠の伝説 id（2026-12-11 先生と決めた「いちど開いた祠は閉じない」）。
+   * 単元アプリの熟達はサーバの記録（まちがえると 0 に戻る）なので、毎回 計算しなおすと 光っていた祠が また 閉じていた。
+   * shrineState は 「計算で ready」または「ここに入っている」なら ready。入れるのは markShrinesReady だけ。
+   */
+  shrineReady?: string[];
   updatedAt: number;
 }
 
@@ -336,6 +342,8 @@ interface AdventureState {
   clearTeamHideout: () => void;
   /** 野生の伝説に「みとめられた」ときに1回ぶん記録する */
   recognizeLegend: (legendId: string) => void;
+  /** 挑める祠を「いちど開いた」として覚える（足すだけ。増えなければ何もしない・保存しない。2026-12-11） */
+  markShrinesReady: (legendIds: string[]) => void;
 
   // --- モンスター ---
   seeMonster: (defId: string) => void;
@@ -449,6 +457,13 @@ export const useAdventureStore = create<AdventureState>((set, get) => {
     },
 
     setTown: townId => update(s => ({ ...s, townId })),
+
+    markShrinesReady: legendIds => {
+      const have = new Set(get().save.shrineReady ?? []);
+      const add = legendIds.filter(id => !have.has(id));
+      if (add.length === 0) return;
+      update(s => ({ ...s, shrineReady: [...(s.shrineReady ?? []), ...add] }));
+    },
 
     /** はじめて見るイベントなら true を返し、記録する */
     markEvent: id => {
@@ -999,6 +1014,8 @@ export interface ShrineState {
  */
 export const shrineState = (save: AdventureSave, legend: LegendDef, appMastery?: AppMasteryByUnit | null): ShrineState => {
   const taken = save.legends.includes(legend.id);
+  // いちど開いた祠は 閉じない（2026-12-11）。単元アプリの熟達が まちがいで 0 に戻っても、ready のまま
+  if (save.shrineReady?.includes(legend.id)) return { legend, taken, ready: true, missing: [] };
   const missing: string[] = [];
 
   if (legend.kind === 'mythical') {
@@ -1046,6 +1063,16 @@ export const shrineState = (save: AdventureSave, legend: LegendDef, appMastery?:
 /** その町にある祠の状態一覧 */
 export const shrinesInTown = (save: AdventureSave, townId: string, appMastery?: AppMasteryByUnit | null): ShrineState[] =>
   legendsInTown(townId).map(l => shrineState(save, l, appMastery));
+
+/**
+ * いま「挑める」祠の伝説 id（すべての町・幻もふくむ）。markShrinesReady に渡して「いちど開いた祠」として覚える（2026-12-11）。
+ * 祠の状態は shrinesInTown だけで出す（appMastery を渡す。ここも同じ）。
+ */
+export const readyShrineIds = (save: AdventureSave, appMastery?: AppMasteryByUnit | null): string[] =>
+  Array.from(new Set(ALL_LEGENDS.map(l => l.townId)))
+    .flatMap(townId => shrinesInTown(save, townId, appMastery))
+    .filter(st => st.ready)
+    .map(st => st.legend.id);
 
 // ============================================================
 // テキトウ団
