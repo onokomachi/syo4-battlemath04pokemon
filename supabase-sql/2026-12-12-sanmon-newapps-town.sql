@@ -4,7 +4,7 @@
 --   この3つの町には これまで 単元アプリが無く、SANMON の れんしゅう・ふくしゅう だけで 町のスタミナがたまっていた。
 --   単元アプリができた（2026-12-11。kit 0.40.0 で SANMON_UNITS に appId と alwaysOpen を付けた）ので、
 --   (1) そのアプリの正解を この町のスタミナにする  (2) この町の練習の項目の表 sanmon_town_skill に入れる（バトル1回の数・祠の熟達の材料）。
---   町は これまでどおり はじめから開いている（alwaysOpen）。数字が下がるものは無い（スタミナ・かけら・バトル1回の数は 今までと同じか それ以上）。
+--   町は これまでどおり はじめから開いている（alwaysOpen）。数字が下がるものは無い（スタミナ・かけらは 今までと同じか それ以上・バトル1回の数は 3 のまま）。
 --
 -- ■ 何を変えるか
 --   1) public._sanmon_pool(p_app, p_skill) に 3つの when を足す（ookiikazu→bignum・oresen→graph・kakudo→angle）。
@@ -14,8 +14,7 @@
 --   2) public.sanmon_town_skill に 3町ぶんの行を足す（kit のカタログから `node scripts/export-town-skills.mjs` で作った行のうち bignum・graph・angle だけ。
 --      ほかの町の行は さわらない＝delete しない。on conflict do nothing なので 何度流しても同じ）。
 --      行が入ると sanmon_spend が この3町でも「サーバが バトル1回の数を決める」道（_sanmon_town_cost）に入る（前は 端末から送られた数をそのまま使っていた）。
---      _sanmon_town_cost は この3町を 3 に 固定のまま（2026-11-12-sanmon-noapp-town-cost.sql。変えない）。端末（kit 0.40.0）は min(3, 達成度の数) を出す。
---      ※ 達成度が 100％ のときだけ 端末の「1回 2」と サーバの 3 が ずれる（サーバを min にするか、kit を 3 に固定するかは 全体セッションで決める）。
+--      _sanmon_town_cost は この3町を 3 に 固定のまま（2026-11-12-sanmon-noapp-town-cost.sql。変えない）。端末（kit 0.40.0）も この3町は 3 固定（画面とサーバが同じ）。
 --   3) スタミナの のこした数（sanmon_pools_cache・sanmon_pools_snap）を 古くして、全員 数えなおす
 --      （2026-11-20-sanmon-pools-ledger.sql の手順：数え方を 変えたら `update ... done_ver = -1` と `ver = ver + 1`）。
 --      数えなおしは 2分ごとの裏の仕事（cron sanmon-status-cache）で 少しずつ進む。授業中に 流さない（`docs/STAMINA.md`）。
