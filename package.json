@@ -18,7 +18,7 @@
     "@supabase/realtime-js": "2.116.0",
     "@types/canvas-confetti": "^1.9.0",
     "canvas-confetti": "^1.9.4",
-    "learning-app-kit": "https://github.com/onokomachi/learning-app-kit/archive/b5e8cab10eb7d94ad1120e0472b9f37e034dcd2b.tar.gz",
+    "learning-app-kit": "https://github.com/onokomachi/learning-app-kit/archive/5ab38cfee537866a5e91c87fd3a66db48a069f72.tar.gz",
     "lucide-react": "^1.61.0",
     "motion": "^14.5.0",
     "react": "^19.1.1",

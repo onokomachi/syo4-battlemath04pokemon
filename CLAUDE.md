@@ -150,6 +150,7 @@ await page.goto('http://127.0.0.1:5173/');  // localhost ではなく 127.0.0.1
   `class-portal-teacher`（PRISM・先生用）／`class-portal-kids`（子ども用ハブ）／Supabase `gakkyu-portal`／
   `onokomachi-master-DB`（知識集）。
 - **始めと終わり**: 作業の前に kb スキルで関係する知見を引く。直したこと・分かったことは最後に kb save で残す。
+- **作業の分けかた**: 計画・点検・判断・PR とマージは Opus、実装は Sonnet（effort high）のサブエージェント、読むだけの調査・要約・機械的な作業は Haiku に分ける（kb の `decisions/three-model-orchestration-opus-sonnet-haiku.md`）。
 - **共通ファイルは、このリポジトリで直さない。** どれが共通ファイルかは `npm run platform` が教える。
   直すときは learning-app-kit の `platform/families/<種類>/files/` を直して kit の版を上げ、
   各アプリで kit を上げてから `npx learning-app-kit-platform fix` で配る（1つのアプリだけ直すと、直しが届かない）。
