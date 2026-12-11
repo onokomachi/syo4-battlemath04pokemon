@@ -5,6 +5,7 @@
  * 各サブトピック20問を確保するため、グラフ・表を複数用意し、読み取り問題を出す。
  */
 import type { Problem } from '../types';
+import { appRound } from './appRounds';
 import { lineGraphSvg, comboGraphSvg, twoWayTableSvg, recordTableSvg } from '../utils/mathSvg';
 
 interface TextExtra {
@@ -691,10 +692,10 @@ const kumiawaseGraph: Problem[] = [
 ];
 
 export const graphTableProblems: Record<string, Problem[]> = {
-  '折れ線グラフのよみとり': oresenYomitori,
-  '変わり方の大きさ': kawarikataOokisa,
-  'グラフのくふう': graphKufuu,
-  '二次元表のよみとり': nijigenYomitori,
-  '二次元表に整理する': nijigenSeiri,
-  '組み合わせグラフ': kumiawaseGraph,
+  '折れ線グラフのよみとり': [...oresenYomitori, ...appRound('oresen', 'yomi-axis', "題・じく・単位", 3), ...appRound('oresen', 'yomi-tick', "1目もりは いくつ？", 3), ...appRound('oresen', 'yomi-value', "ある時の 数を 読む", 3), ...appRound('oresen', 'yomi-maxmin', "いちばん 高い・低い 時", 3), ...appRound('oresen', 'yomi-diff', "2つの 時の ちがい", 3), ...appRound('oresen', 'yomi-word', "文章題（気温・体温・成長・人数）", 3)],
+  '変わり方の大きさ': [...kawarikataOokisa, ...appRound('oresen', 'henka-trend', "ふえる？ へる？ 変わらない？", 3), ...appRound('oresen', 'henka-tap', "変わり方が 大きい（小さい）区間", 3), ...appRound('oresen', 'henka-slope', "線の かたむきと 変わり方", 3), ...appRound('oresen', 'henka-amount', "変わった 量は いくつ？", 3), ...appRound('oresen', 'henka-word', "文章題（変わり方）", 3)],
+  'グラフのくふう': [...graphKufuu, ...appRound('oresen', 'kufuu-wave', "波線（〰）の グラフを 読む", 3), ...appRound('oresen', 'kufuu-omit', "どこを 省くと よい？", 3), ...appRound('oresen', 'kufuu-two', "目もりの ちがう 2つの グラフ", 3), ...appRound('oresen', 'kufuu-word', "文章題（グラフの くふう）", 3), ...appRound('oresen', 'kaku-scale', "1目もりを きめよう", 3), ...appRound('oresen', 'kaku-dots', "点を うとう", 3), ...appRound('oresen', 'kaku-line', "点を うって 線で むすぼう", 3), ...appRound('oresen', 'kaku-full', "目もり → 点 → 線 → 題", 3), ...appRound('oresen', 'kaku-use', "かいて 読もう（活用）", 3)],
+  '二次元表のよみとり': [...nijigenYomitori, ...appRound('oresen', 'hyou-read', "二次元の 表を 読む", 3), ...appRound('oresen', 'hyou-find', "いちばん 多い 組・合計の 確かめ", 3), ...appRound('oresen', 'hyou-total', "合計・あいている ますを 求める", 3)],
+  '二次元表に整理する': [...nijigenSeiri, ...appRound('oresen', 'hyou-tally', "カードを 数えて 表に まとめる", 3), ...appRound('oresen', 'hyou-word', "文章題（人数の 表）", 3)],
+  '組み合わせグラフ': [...kumiawaseGraph, ...appRound('oresen', 'erabu-choose', "棒グラフ？ 折れ線グラフ？", 3), ...appRound('oresen', 'erabu-axis', "左右の じくを 見わけよう", 3), ...appRound('oresen', 'erabu-combo', "組み合わせグラフを 読む", 3), ...appRound('oresen', 'erabu-explain', "正しい 説明は どれ？", 3), ...appRound('oresen', 'erabu-word', "文章題（組み合わせグラフ）", 3)],
 };

@@ -13,6 +13,9 @@ import { SUIHEI_ROUNDS } from './suihei/sanmon';
 import { GAISU_ROUNDS } from './gaisu/sanmon';
 import { HISSAN_ROUNDS } from './hissan/sanmon';
 import { BAI_ROUNDS } from './bai/sanmon';
+import { OOKIIKAZU_ROUNDS } from './ookiikazu/sanmon';
+import { ORESEN_ROUNDS } from './oresen/sanmon';
+import { KAKUDO_ROUNDS } from './kakudo/sanmon';
 
 export const APP_ROUNDS: Record<string, Record<string, AppRoundDef>> = {
   karakuri: KARAKURI_ROUNDS,
@@ -26,4 +29,7 @@ export const APP_ROUNDS: Record<string, Record<string, AppRoundDef>> = {
   gaisu: GAISU_ROUNDS,
   hissan: HISSAN_ROUNDS,
   bai: BAI_ROUNDS,
+  ookiikazu: OOKIIKAZU_ROUNDS,
+  oresen: ORESEN_ROUNDS,
+  kakudo: KAKUDO_ROUNDS,
 };

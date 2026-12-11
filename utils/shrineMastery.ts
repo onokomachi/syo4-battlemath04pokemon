@@ -6,7 +6,7 @@
  *   1. SANMON の中の熟達（端末の学習ログ。サブトピック＝モンスター1体。半分・最低2）
  *   2. 単元アプリ（＋スタミナ道場）の熟達（サーバの sanmon_status の apps[appId].mastered。kit の sanmonTownMastery が半分以上）
  * 2 は新しい通信を足さない（useSanmonPortal がもう読んでいる status を使う）。
- * アプリの無い単元（大きい数・折れ線グラフ・角）と、名乗っていないとき（status が無い）は 1 だけ。
+ * 名乗っていないとき（status が無い）は 1 だけ。大きい数・折れ線グラフ・角も 単元アプリができた（2026-12-11）ので、2 でも満たせる（町は はじめから開いたまま）。
  */
 import { CATALOGS } from 'learning-app-kit/catalog';
 import { SANMON_UNITS, sanmonTownMastery, type SanmonStatus } from 'learning-app-kit/sanmon';

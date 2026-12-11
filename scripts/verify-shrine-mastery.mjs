@@ -57,9 +57,11 @@ for (const l of legends) for (const u of l.units) {
   ok(unitNames.has(u), `伝説 ${l.id} の単元「${u}」が kit の町に無い`);
   ok(!!monsters.MONSTERS_BY_UNIT[u]?.length, `単元「${u}」に モンスターが いない`);
 }
-// アプリのある町は appId の カタログがあり、アプリの無い3つは appId が無い
-const noApp = kit.SANMON_UNITS.filter((u) => !u.appId).map((u) => u.name).sort();
-ok(JSON.stringify(noApp) === JSON.stringify(['大きい数のしくみ', '折れ線グラフと表', '角の大きさ'].sort()), `アプリの無い単元は 大きい数・折れ線グラフ・角（いま ${noApp}）`);
+// すべての町に appId の カタログがある。大きい数・折れ線グラフ・角は 単元アプリができた（ookiikazu・oresen・kakudo。2026-12-11）が、はじめから開いたまま（alwaysOpen）
+const noApp = kit.SANMON_UNITS.filter((u) => !u.appId).map((u) => u.name);
+ok(noApp.length === 0, `appId の無い町は もう無い（いま ${noApp}）`);
+const alwaysOpen = kit.SANMON_UNITS.filter((u) => u.alwaysOpen).map((u) => u.name).sort();
+ok(JSON.stringify(alwaysOpen) === JSON.stringify(['大きい数のしくみ', '折れ線グラフと表', '角の大きさ'].sort()), `はじめから開いている町は 大きい数・折れ線グラフ・角（いま ${alwaysOpen}）`);
 
 // ---- 2. 単元アプリ側の熟達（appMasteryByUnit）が kit の割合と一致する ----
 const catalogs = req(path.join(root, 'node_modules/learning-app-kit/dist/catalog/index.js')).CATALOGS;
@@ -121,13 +123,21 @@ ok(!sm.shrineUnitMastery('倍の見方', 1, 1, {}).ok && sm.shrineUnitMastery('�
   const kanji = [...(m1 ?? '')].filter((c) => /[一-鿿]/.test(c) && !'分数道場項目熟達問正解'.includes(c));
   ok(kanji.length === 0, `新しい文に ほかの漢字（${kanji.join('')}）`);
 }
-// アプリの無い単元：appMastery があっても SANMON 側だけで数える
-for (const u of ['大きい数のしくみ', '折れ線グラフと表', '角の大きさ']) {
-  const p = monsters.MONSTERS_BY_UNIT[u].length;
-  const all = { ...appWith(frSkills.length), [u]: undefined };
-  ok(!sm.shrineUnitMastery(u, p, 0, all).ok, `${u}（アプリなし）：SANMON が足りなければ まだ`);
-  ok(sm.shrineUnitMastery(u, p, Math.max(2, Math.ceil(p * 0.5)), all).ok, `${u}（アプリなし）：SANMON で満たせば OK`);
-  ok(!/アプリ/.test(sm.shrineUnitMastery(u, p, 0, all).message ?? ''), `${u}（アプリなし）：文に「アプリ」を出さない`);
+// 単元アプリができた3町（alwaysOpen）：SANMON の中か アプリの熟達の どちらかで満たす（ほかのアプリの町と同じ）
+{
+  const names = { 'ookiikazu': '大きい数のしくみ', 'oresen': '折れ線グラフと表', 'kakudo': '角の大きさ' };
+  for (const [appId, u] of Object.entries(names)) {
+    const p = monsters.MONSTERS_BY_UNIT[u].length;
+    const need2 = Math.max(2, Math.ceil(p * 0.5));
+    const unit = kit.SANMON_UNITS.find((x) => x.name === u);
+    const sk = skillsOfUnit(unit);
+    const half = Math.ceil(sk.length * 0.5);
+    const none = sm.appMasteryByUnit(statusWith(appId, []));
+    ok(!sm.shrineUnitMastery(u, p, 0, none).ok, `${u}：どちらも足りなければ まだ`);
+    ok(sm.shrineUnitMastery(u, p, need2, none).ok, `${u}：SANMON で満たせば OK（今までと同じ）`);
+    ok(sm.shrineUnitMastery(u, p, 0, sm.appMasteryByUnit(statusWith(appId, sk.slice(0, half)))).ok, `${u}：アプリの熟達が半分で OK`);
+    ok(!sm.shrineUnitMastery(u, p, 0, sm.appMasteryByUnit(statusWith(appId, sk.slice(0, half - 1)))).ok, `${u}：アプリの熟達が半分に足りなければ まだ`);
+  }
 }
 
 // ---- 4. shrineState（伝説7体 × 条件）----
