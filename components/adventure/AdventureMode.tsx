@@ -23,6 +23,7 @@ import {
 } from '../../store/adventureStore';
 import { missingLines } from '../../data/adventure/gymRequirements';
 import { getLegend, legendsInTown } from '../../data/adventure/legends';
+import { requestSaveCheckpoint } from '../../services/portal';
 import { isLegendHell } from '../../data/adventure/legendHell';
 import {
   TEAM_MEMBERS, TEAM_HIDEOUT, TEAM_CHAPTERS,
@@ -906,6 +907,8 @@ const AdventureMode: React.FC<Props> = ({
     const setup = battle;
     setBattle(null);
     if (!setup) return;
+    // バトルのおわりは セーブの区切り（経験値・レベル・ごほうびが入ったあとに送る。前に送ってから2分たっていなければ あいたときに1回。services/portal.ts）
+    window.setTimeout(requestSaveCheckpoint, 1500);
 
     if (result.mpGained > 0) onAddMathPoints(result.mpGained);
 

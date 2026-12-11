@@ -16,6 +16,7 @@
   - 単元と町の対応は 単元名で引く（祠の `legend.units`＝町の `unit`＝kit の `SANMON_UNITS` の name。`verify-shrine-mastery` が全部つながることを見る）。`div1`・`div2`（どちらも hissan）は 同じ記録を数える／`decimal`・`decmuldiv`（どちらも syousu）は 町の modules だけ数える（kit のまま）。
   - **アプリの無い単元（大きい数・折れ線グラフ・角）と、名乗っていないとき（おためし・体験・デモ。status が無い）は 1 だけ**。
   - `shrineState(save, legend, appMastery)` は 純粋関数のまま。`appMastery`（単元名 → `{ratio, total}`）は `useSanmonPortal` が **もう読んでいる status** から作って（`portal.appMastery`。新しい通信なし）、`AdventureMode` の props から 祠を出す所（光る・調べたときの文）の **すべて** に同じ値を渡す（食いちがうと「光っているのに入れない」が起きる）。
+  - **いちど開いた祠は 閉じない**（2026-12-11 先生と決めた）：単元アプリの熟達はサーバの記録で、まちがえると 0 に戻るため、光っていた祠が また 閉じていた。`AdventureSave.shrineReady`（伝説 id の配列）に入っている祠は `shrineState` が すぐ `ready`（`ready = 計算 または 覚えた`）を返す。`AdventureMode` が 条件が変わりうるとき（バッジ・つかまえた数・仲間・`appMastery`）に `readyShrineIds(save, appMastery)` で数えなおし、増えた分だけ `markShrinesReady` で覚える（足すだけ・減らさない。`bm_adventure_v1` に入るのでセーブごと引きつがれる。新しくはじめる・スロットの読みこみは その保存どおり）。祠の状態を出す所は これまでどおり `shrinesInTown(save, town.id, appMastery)` だけ。`verify-shrine-mastery` の 4b が見る。
   - 足りないときの「あと◯項目」は 達成に近いほうを出す：アプリ側が近ければ「アプリや スタミナ道場で あと◯項目 熟達する」、SANMON 側が近い（同じ）・名乗っていないときは これまでの文。
   - 野生の伝説を 3回みとめられたとき・幻の条件は これまでどおり。確かめ：`node scripts/verify-shrine-mastery.mjs`（`npm run check` に入っている）。
   **仲間にした伝説・幻は、担当の単元（`legend.units`）の正解で 半分ずつ育つ**（`growBySubtopic` の `LEGEND_GROWTH_RATE`。前は分野が無く 育たなかった）。

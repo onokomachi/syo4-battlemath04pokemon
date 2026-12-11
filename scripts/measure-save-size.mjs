@@ -104,6 +104,13 @@ console.log(`（参考）ぜんぶ gzip                    ${fmt(Buffer.byteLeng
 const drop = (names) => Object.fromEntries(Object.entries(rest).filter(([k]) => !names.some((n) => (n instanceof RegExp ? n.test(k) : n === k))));
 const lean = drop([/^bm_dojo_[a-z0-9]+$/]);
 const leanV2 = JSON.stringify({ savedAt: Date.now(), v: 2, keys: plain, gz: gz(JSON.stringify(lean)).toString('base64') });
+// 実装した形（道場の記録は最新50件だけ。services/portal.ts の slimDojo）
+const slimRest = Object.fromEntries(Object.entries(rest).map(([k, v]) => {
+  if (!/^bm_dojo_[a-z0-9]+$/.test(k)) return [k, v];
+  const o = JSON.parse(v); o.state.logs = o.state.logs.slice(0, 50); return [k, JSON.stringify(o)];
+}));
+const implV2 = JSON.stringify({ savedAt: Date.now(), v: 2, keys: plain, gz: gz(JSON.stringify(slimRest)).toString('base64') });
+console.log(`実装（v2 ＋ 道場の記録は 最新50件）                  ${fmt(Buffer.byteLength(implV2))}   ← これが 1回に 送る大きさ`);
 console.log(`新 − 道場の1問ごとの記録（bm_dojo_*。サーバの learning_event・skill_state にある） ${fmt(Buffer.byteLength(leanV2))}`);
 console.log('');
 const top = rows.filter((r) => r.raw > 1000).map((r) => `${r.k} ${(100 * r.raw / sum((x) => x.raw)).toFixed(0)}%`).slice(0, 6).join(' / ');

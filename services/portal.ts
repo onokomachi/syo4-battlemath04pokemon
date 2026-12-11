@@ -32,14 +32,21 @@ const UNIT_OF: Record<string, string> = Object.fromEntries(
 /** 問題文の {} マークアップなどを落として、人が読める見出しにする */
 const plainLabel = (q: string) => q.replace(/[{}]/g, '').replace(/\s+/g, ' ').trim().slice(0, 80);
 
-function toLogs(): LogLike[] {
+/** ログの先頭につく「モード名＋全角コロン」。サーバのスタミナ集計（_sanmon_ev）が「れんしゅう：」「ふくしゅう：」を見る。変えない */
+export const modeLabel = (mode: string | undefined) =>
+  `${mode === 'battle' ? 'バトル' : mode === 'speed' ? 'デュエル' : mode === 'review' ? 'ふくしゅう' : 'れんしゅう'}：`;
+
+export function toLogs(): LogLike[] {
   const logs: LogLike[] = getProblemLogs().map((l) => ({
     id: l.id,
     ts: l.ts,
     skillId: l.subTopic,
     moduleId: UNIT_OF[l.subTopic] ?? 'other',
     correct: l.correct,
-    label: `${l.mode === 'battle' ? 'バトル' : l.mode === 'speed' ? 'デュエル' : l.mode === 'review' ? 'ふくしゅう' : 'れんしゅう'}：${plainLabel(l.question)}`,
+    // 問題文（label）を送るのは まちがい・とちゅうでやめた記録だけ（PRISM で「どんな問題でまちがえたか」を見るため）。
+    // 正解は「バトル：」「れんしゅう：」の はじめだけ（1行 約100バイトの節約。2026-12-11）。
+    // この前の部分（モード名＋全角コロン）は サーバのスタミナ集計が 見ている（_sanmon_ev：アプリの無い町は 「れんしゅう：」「ふくしゅう：」の正解を数える）ので 消さない。docs/STAMINA.md
+    label: l.correct ? modeLabel(l.mode) : `${modeLabel(l.mode)}${plainLabel(l.question)}`,
   }));
   for (const t of getTestRecords()) {
     logs.push({
@@ -95,14 +102,14 @@ const SAVE_KEY_PATTERNS = [/^bm_/, /^battleMath/, /^fb_/];
 const EXCLUDE = new Set(['fb_problem_logs_v1', 'battleMathStudentProfile', 'fb_unit_locks_cache', 'fb_admin_emails_cache', 'bm_active_pvp_session']);
 const SAVED_AT = 'sanmon_portal_saved_at';
 
-function collectSave(): Record<string, string> {
+export function collectSave(): Record<string, string> {
   const out: Record<string, string> = {};
   for (let i = 0; i < localStorage.length; i++) {
     const k = localStorage.key(i);
     // bm_trial_ ではじまるのは おためし・体験の台帳（services/trialLedger.ts）。'trial' のセーブの中だけに入り、学級のセーブには まざらない。
     // 学級の子は持っていないはずだが、万一 残っていても サーバへ送るセーブには入れない
     if (!k || EXCLUDE.has(k) || k === SAVED_AT || k.startsWith('bm_trial_')) continue;
-    if (SAVE_KEY_PATTERNS.some((re) => re.test(k))) out[k] = localStorage.getItem(k) ?? '';
+    if (SAVE_KEY_PATTERNS.some((re) => re.test(k))) out[k] = slimDojo(k, localStorage.getItem(k) ?? '');
   }
   return out;
 }
@@ -111,41 +118,134 @@ let lastSent = '';
 /** サーバのセーブを見ているあいだは送らない（古いセーブで 新しいセーブを上書きしないため） */
 let checkingRemote = false;
 /**
- * セーブの送りかたのきまり（2026-12-10。通信障害対策。docs/PORTAL.md）：
- *  ・成功したら、次は 30秒あける（バトル中は 10秒ごとに 変わるが、毎回 数十KB〜40万バイトを 送らない）。
- *  ・失敗したら（サイズ上限・504 など）、15秒 → 30 → 60 … 最大10分 あける（前は 失敗しても 10秒・60秒ごとに 同じ本文を 送りつづけた）。
- *  ・force（へやを作る・入る前／画面を閉じるとき）は あけない（ただし 失敗中は 5秒に1回まで）。
+ * セーブの送りかたのきまり（2026-12-10 通信障害対策 → 2026-12-11 「区切りで送る」に変更。docs/PORTAL.md）：
+ *  ・区切り（checkpoint）：バトルのおわり・つかまえた・町の移動・バッジ・伝説・進化（requestSaveCheckpoint）。前の成功から 2分（ばらつきつき）あける。
+ *    あいていなければ 捨てずに あいたときに 1回だけ送る（末尾のタイマー）。
+ *  ・とりこぼしの保険（plain。ログが増えたときの 10秒タイマー・1分ごとの見まわり）：前の成功から 5分あける。
+ *  ・失敗したら（サイズ上限・504 など）、15秒 → 30 → 60 … 最大10分 あける（plain も checkpoint も同じ）。
+ *  ・force（へやを作る・入る前／画面を閉じる・かくれるとき／名乗ったとき）は あけない（ただし 失敗中は 5秒に1回まで）。
+ *  ・中身（変換前の本文）が前に送ったものと同じなら 送らない。
  */
-const SAVE_MIN_GAP_MS = 30_000;
+const SAVE_CHECKPOINT_GAP_MS = 120_000;
+const SAVE_FALLBACK_GAP_MS = 300_000;
 const SAVE_RETRY_BASE_MS = 15_000;
 const SAVE_RETRY_CAP_MS = 600_000;
 const SAVE_FORCE_GAP_MS = 5_000;
 let saveFails = 0;
-let saveNextAt = 0;
+/** 区切りで送ってよい時刻・保険で送ってよい時刻（失敗中は どちらも バックオフの先） */
+let saveCheckpointAt = 0;
+let saveFallbackAt = 0;
 let saveLastTry = 0;
+let checkpointTimer: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * セーブの形（2026-12-11）。
+ *  v1：{ savedAt, keys: { キー: 文字列, … } }
+ *  v2：{ savedAt, v: 2, keys: { bm_adventure_v1 だけ }, gz: base64(gzip(JSON({ 残りのキー }))) }
+ * bm_adventure_v1 は ふつうの文字列のまま keys に残す（サーバのクラス対戦 sanmon_pduel_create/join が keys.bm_adventure_v1 の owned を読むため）。
+ * CompressionStream が ない端末は v1 で送る。読むほうは v1・v2 どちらも読む。
+ */
+const PLAIN_KEYS = new Set(['bm_adventure_v1']);
+
+async function streamToBytes(stream: ReadableStream<Uint8Array>): Promise<Uint8Array> {
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+function toBase64(bytes: Uint8Array): string {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+function fromBase64(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+const canGzip = () => typeof CompressionStream !== 'undefined' && typeof Blob !== 'undefined' && typeof Response !== 'undefined';
+const canGunzip = () => typeof DecompressionStream !== 'undefined' && typeof Blob !== 'undefined' && typeof Response !== 'undefined';
+
+/** keys → サーバへ送る形（できれば v2。できなければ v1） */
+export async function packSave(savedAt: number, data: Record<string, string>): Promise<Record<string, unknown>> {
+  if (!canGzip()) return { savedAt, keys: data };
+  try {
+    const plain: Record<string, string> = {};
+    const rest: Record<string, string> = {};
+    for (const [k, v] of Object.entries(data)) (PLAIN_KEYS.has(k) ? plain : rest)[k] = v;
+    const bytes = await streamToBytes(new Blob([JSON.stringify(rest)]).stream().pipeThrough(new CompressionStream('gzip')) as ReadableStream<Uint8Array>);
+    return { savedAt, v: 2, keys: plain, gz: toBase64(bytes) };
+  } catch { return { savedAt, keys: data }; }
+}
+
+/** サーバのセーブ → keys（v1・v2 どちらも）。v2 を ほどけない端末は null（この端末のセーブを こわさない） */
+export async function unpackSave(remote: { keys?: Record<string, string>; gz?: string }): Promise<Record<string, string> | null> {
+  const keys = { ...(remote.keys ?? {}) };
+  if (typeof remote.gz !== 'string' || !remote.gz) return keys;
+  if (!canGunzip()) return null;
+  try {
+    const stream = new Blob([fromBase64(remote.gz) as BlobPart]).stream().pipeThrough(new DecompressionStream('gzip')) as ReadableStream<Uint8Array>;
+    const rest = JSON.parse(new TextDecoder().decode(await streamToBytes(stream))) as Record<string, string>;
+    return { ...keys, ...rest };
+  } catch { return null; }
+}
+
+/**
+ * 道場の1問ごとの記録（bm_dojo_<アプリ>。kit の createSyncedStorage がサーバにも送っている）は、セーブには きょうの分と 最新50件だけ入れる。
+ * 熟達・ふくしゅうの予定（mastery・review）は そのまま。端末で 昔の記録は 見ない（dojoTodaySkillCount は きょうの分）。
+ */
+const DOJO_LOGS_IN_SAVE = 50;
+export function slimDojo(key: string, raw: string): string {
+  if (!/^bm_dojo_[a-z0-9-]+$/.test(key) || key === 'bm_dojo_learned_skills') return raw;
+  try {
+    const o = JSON.parse(raw) as { state?: { logs?: { ts?: number }[] } };
+    const logs = o?.state?.logs;
+    if (!Array.isArray(logs) || logs.length <= DOJO_LOGS_IN_SAVE) return raw;
+    const start = new Date(); start.setHours(0, 0, 0, 0);
+    const today = logs.filter((l) => (l?.ts ?? 0) >= start.getTime());
+    o.state!.logs = today.length > DOJO_LOGS_IN_SAVE ? today : logs.slice(0, DOJO_LOGS_IN_SAVE);
+    return JSON.stringify(o);
+  } catch { return raw; }
+}
+
 /** セーブデータをサーバへ。中身が変わっていなければ送らない */
-export async function pushSave(opts: { force?: boolean } = {}): Promise<void> {
+export async function pushSave(opts: { force?: boolean; checkpoint?: boolean } = {}): Promise<void> {
   const s = getStudent();
   if (!isPortalConfigured || !s || checkingRemote) return;
   const nowMs = Date.now();
   if (opts.force) { if (saveFails > 0 && nowMs - saveLastTry < SAVE_FORCE_GAP_MS) return; }
-  else if (nowMs < saveNextAt) return;
+  else if (opts.checkpoint) {
+    if (nowMs < saveCheckpointAt) {
+      // まだ あけている。捨てずに あいたときに 1回だけ送る
+      if (!checkpointTimer) checkpointTimer = setTimeout(() => { checkpointTimer = null; void pushSave({ checkpoint: true }); }, saveCheckpointAt - nowMs + 500);
+      return;
+    }
+  } else if (nowMs < saveFallbackAt) return;
   const data = collectSave();
   const body = JSON.stringify(data);
   if (body === lastSent) return;
   saveLastTry = nowMs;
   const savedAt = Date.now();
   let ok = false;
-  try { ok = await saveSanmonSave(PORTAL, s.studentId, { savedAt, keys: data }); } catch { ok = false; }
+  try { ok = await saveSanmonSave(PORTAL, s.studentId, await packSave(savedAt, data)); } catch { ok = false; }
   if (ok) {
     lastSent = body;
     saveFails = 0;
-    saveNextAt = Date.now() + jitter(SAVE_MIN_GAP_MS);
+    saveCheckpointAt = Date.now() + jitter(SAVE_CHECKPOINT_GAP_MS);
+    saveFallbackAt = Date.now() + jitter(SAVE_FALLBACK_GAP_MS);
     try { localStorage.setItem(SAVED_AT, String(savedAt)); } catch { /* noop */ }
   } else {
     saveFails += 1;
-    saveNextAt = Date.now() + backoffDelay(saveFails - 1, SAVE_RETRY_BASE_MS, SAVE_RETRY_CAP_MS);
+    const next = Date.now() + backoffDelay(saveFails - 1, SAVE_RETRY_BASE_MS, SAVE_RETRY_CAP_MS);
+    saveCheckpointAt = next;
+    saveFallbackAt = next;
   }
+}
+
+/**
+ * セーブの「区切り」（バトルのおわり・つかまえた・町の移動など）で呼ぶ。
+ * 前に送ってから 2分たっていれば すぐ、たっていなければ あいたときに 1回だけ送る。中身が同じなら送らない。
+ */
+export function requestSaveCheckpoint(): void {
+  void pushSave({ checkpoint: true });
 }
 
 /**
@@ -161,11 +261,14 @@ export async function pullSaveIfNewer(): Promise<boolean> {
 async function pullInner(studentId: string): Promise<boolean> {
   const r = await loadSanmonSave(PORTAL, studentId);
   if (!r.ok || !r.data) return false;
-  const remote = r.data as { savedAt?: number; keys?: Record<string, string> };
+  const remote = r.data as { savedAt?: number; keys?: Record<string, string>; gz?: string };
   const localAt = Number(localStorage.getItem(SAVED_AT) ?? 0);
   if (!remote.keys || !remote.savedAt || remote.savedAt <= localAt) return false;
+  // v2（gz つき）をほどく。ほどけない端末は何も取りこまない（一部だけ取りこむと 古いキーが まざるため）
+  const keys = await unpackSave(remote);
+  if (!keys) return false;
   try {
-    for (const [k, v] of Object.entries(remote.keys)) localStorage.setItem(k, v);
+    for (const [k, v] of Object.entries(keys)) localStorage.setItem(k, v);
     localStorage.setItem(SAVED_AT, String(remote.savedAt));
   } catch { return false; }
   return true;

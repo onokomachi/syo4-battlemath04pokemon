@@ -37,7 +37,7 @@ import PortalLoginScreen from './components/PortalLoginScreen';
 import PortalStatusBar from './components/PortalStatusBar';
 import { useSanmonPortal } from './hooks/useSanmonPortal';
 import type { SanmonModeKey } from 'learning-app-kit/sanmon';
-import { syncLearningToPortal, pushSave, pullSaveIfNewer } from './services/portal';
+import { syncLearningToPortal, pushSave, pullSaveIfNewer, requestSaveCheckpoint } from './services/portal';
 import Matchmaking from './components/Matchmaking';
 import GameMaster from './components/GameMaster';
 import QuestPanel from './components/QuestPanel';
@@ -348,8 +348,16 @@ const App: React.FC = () => {
       void pullSaveIfNewer().then((pulled) => { if (pulled) window.location.reload(); });
     };
     document.addEventListener('visibilitychange', onHide);
+    // 保険：1分ごとに見まわる（前に送ってから5分たっていて 中身が変わっていれば送る。区切りの送信は下の subscribe）
     const iv = setInterval(() => { void pushSave(); }, 60000);
-    return () => { setLearningLogListener(null); document.removeEventListener('visibilitychange', onHide); clearInterval(iv); if (saveTimer) clearTimeout(saveTimer); };
+    // セーブの区切り：つかまえた・町の移動・バッジ・伝説・進化（バトルのおわりは AdventureMode が呼ぶ）。前に送ってから2分あける
+    const mark = (s: ReturnType<typeof useAdventureStore.getState>['save']) => `${s.townId}|${s.owned.length}|${s.badges.length}|${s.legends.length}|${s.evolved.length}|${s.champion ? 1 : 0}`;
+    let lastMark = mark(useAdventureStore.getState().save);
+    const unsub = useAdventureStore.subscribe((st) => {
+      const m = mark(st.save);
+      if (m !== lastMark) { lastMark = m; requestSaveCheckpoint(); }
+    });
+    return () => { setLearningLogListener(null); document.removeEventListener('visibilitychange', onHide); clearInterval(iv); unsub(); if (saveTimer) clearTimeout(saveTimer); };
   }, []);
   // 名乗りが決まったら：別の端末で遊んだ続きがあれば取りこむ（取りこんだら読みなおす）。たまっていた記録も送る
   useEffect(() => {

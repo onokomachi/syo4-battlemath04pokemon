@@ -52,6 +52,7 @@ npm run build    # 本番ビルド(コミット前に必ず)
 - 名乗っていない（おためし・デモ・体験版）ときは記録をサーバに送らない。セーブは学級と別。
 - **体験・おためしの台帳（`services/trialLedger.ts`）は送信経路に乗せない。** kit の `createSyncedStorage`・`flushEvents`・サーバの関数を呼ばない。学級コードの子（`getStudent()` あり）には使わない（`docs/PORTAL.md`）。
 - **通信の間かく・失敗のやり直しは `services/netPolicy.ts` のきまりを通す（ばらつき・バックオフ）。** 失敗を すぐ送り直したり、同じ約40万バイトのセーブを 毎回 送ったり、対戦の読みなおしを 10秒より ふやしたりしない（2026-12-10。35人がいっせいに やり直して サーバが 504 に。`docs/PORTAL.md`）。
+- **セーブ（`services/portal.ts`）の `bm_adventure_v1` は 圧縮しない**（`keys` に ふつうの文字列で残す。サーバのクラス対戦が読む）。**記録の label の はじめ「れんしゅう：」「ふくしゅう：」を消さない**（サーバのスタミナ集計が見る）。**いちど開いた町・祠は 足すだけ**（`bm_open_towns_v1`・`shrineReady`・サーバの `sanmon_town_open`。2026-12-11。`docs/PORTAL.md`）。
 - **`apps/<app_id>/` は単元アプリの写し。手で直さない**（`npm run sync-apps`）。
 - **スタミナ道場の記録は、単元アプリの記録（その app_id）として送る。** `apps/_shims/progressStore` の `recordResult`（道場の受け取り口）を消さない。
 - **サブトピックを足したら**、図鑑の名簿（`legacyDex.ts` の `ADDED_DEX_ORDER`）の**いちばん後ろ**に足し、learning-app-kit のカタログ `sanmon` も作り直す。
