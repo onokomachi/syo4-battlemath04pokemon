@@ -67,6 +67,9 @@ const OVERRIDES: Record<string, Record<string, { skills: string[]; label: string
   gaisu: { 'eh-gaisu': { skills: ['eh-judge', 'eh-fix'], label: 'まちがいを さがせ', moduleId: 'error-hunter', moduleTitle: 'エラーハンター' } },
   hissan: { 'eh-div': { skills: ['eh-judge', 'eh-fix'], label: 'まちがいを さがせ', moduleId: 'error-hunter', moduleTitle: 'エラーハンター' } },
   bai: { 'eh-bai': { skills: ['eh-judge', 'eh-fix'], label: 'まちがいを さがせ', moduleId: 'error-hunter', moduleTitle: 'エラーハンター' } },
+  ookiikazu: { 'eh-ookiikazu': { skills: ['eh-judge', 'eh-fix'], label: 'まちがいを さがせ', moduleId: 'error-hunter', moduleTitle: 'エラーハンター' } },
+  oresen: { 'eh-oresen': { skills: ['eh-judge', 'eh-fix'], label: 'まちがいを さがせ', moduleId: 'error-hunter', moduleTitle: 'エラーハンター' } },
+  kakudo: { 'eh-kakudo': { skills: ['eh-judge', 'eh-fix'], label: 'まちがいを さがせ', moduleId: 'error-hunter', moduleTitle: 'エラーハンター' } },
   syousu: {
     decompose: { skills: ['decompose-3'], label: '小数を 分解する', moduleId: 'place-value', moduleTitle: '小数のしくみ' },
     error: { skills: ['judge-correct', 'fix-number', 'fix-sign'], label: 'まちがいを さがせ', moduleId: 'place-value', moduleTitle: 'エラーハンター' },

@@ -21,3 +21,12 @@
   採点・保存・送信はしない。数は子どもが入れる（文章題の立式を先に答えないため）。単元ごとの計算の並びは同じファイルの `SCRATCH_BY_UNIT`。
 - `scripts/verify-app-rounds.mjs`（`npm run check` に入っている）: すべてのレベルで問題が作れる／data の app-round が registry にある／
   図鑑の名簿と絵がそろっている／写しが元とずれていない、を確かめる。
+
+## 大きい数・折れ線グラフ・角も 単元アプリの写し（2026-12-11〜）
+
+- この3つの単元にも単元アプリができた（`ookiikazu`＝大きい数のしくみ・`oresen`＝折れ線グラフと表・`kakudo`＝角の大きさ）。ほかの単元と同じく `apps/<app>/` に写し（`apps/manifest.json`・`npm run sync-apps`）、
+  `apps/<app>/sanmon.tsx`（ラウンド名＝アプリのレベル id。エラーハンターは `error`）・`sanmonTest.tsx`（本番テスト）を手で書いた。解答画面は アプリの `LevelRound` 1つ（`PracticeRound`）。
+- `data/bigNumberProblems.ts`・`graphTableProblems.ts`・`angleProblems.ts` の各サブトピックに、そのサブトピックに合うアプリのレベルを `appRound(...)` で足した（アプリの全レベルが どれかのサブトピックに入る）。
+  サブトピック（モンスター）の数・名前・図鑑番号は 変えていない（`ADDED_DEX_ORDER`・kit のカタログ `sanmon` は そのまま）。バトルは `APP_ROUND_SUBTOPICS` により アプリの問題だけになる。SANMON 自前の問題は れんしゅう・ふくしゅう・本番テストで出る。
+- **まだ やっていないこと（全体セッションの判断待ち）**：kit の `SANMON_UNITS` に この3町の `appId` を足す（町の解放・かけら・バトル1回の数・スタミナ道場・祠の熟達が アプリの数え方に変わる。子どもの数字が下がらないようにする決めが要る）。
+  それまで これらの町は「アプリの無い町」のまま（道場は案内だけ・町は はじめから開いている）。

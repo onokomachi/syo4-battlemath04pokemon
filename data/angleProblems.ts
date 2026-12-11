@@ -10,6 +10,7 @@
  *  - 180°をこえる角は「のこりの角」を問題文で示し、計算で求める形式
  */
 import type { Problem } from '../types';
+import { appRound } from './appRounds';
 import {
   angleSvg,
   crossingLinesSvg,
@@ -275,8 +276,8 @@ const sankakujougi: Problem[] = [
 ];
 
 export const angleProblems: Record<string, Problem[]> = {
-  '交わる直線の角': majiwaru,
-  '分度器と角': bundoki,
-  '180°をこえる角': koeruKaku,
-  '三角じょうぎの角': sankakujougi,
+  '交わる直線の角': [...majiwaru, ...appRound('kakudo', 'keisan-line', "一直線（180°−○°）", 3), ...appRound('kakudo', 'keisan-cross', "向かい合う 角", 3), ...appRound('kakudo', 'keisan-around', "1回転（360°−○°）", 3), ...appRound('kakudo', 'keisan-clock', "時計の はり", 3), ...appRound('kakudo', 'keisan-word', "文章題（時計・道・ドア）", 3)],
+  '分度器と角': [...bundoki, ...appRound('kakudo', 'imi-hiraki', "角の 大きさ くらべ", 3), ...appRound('kakudo', 'imi-nagasa', "辺の 長さと 角", 3), ...appRound('kakudo', 'imi-choku', "直角 いくつ分", 3), ...appRound('kakudo', 'imi-kaiten', "半回転・1回転", 3), ...appRound('kakudo', 'imi-kentou', "見当づけ", 3), ...appRound('kakudo', 'imi-explain', "正しい 説明は どれ？", 3), ...appRound('kakudo', 'hakaru-scale', "内がわ？ 外がわ？", 3), ...appRound('kakudo', 'hakaru-read', "目もりを 読もう", 3), ...appRound('kakudo', 'hakaru-measure', "分度器を あわせて はかろう", 3), ...appRound('kakudo', 'hakaru-order', "はかる 手順", 3), ...appRound('kakudo', 'kaku-angle', "角を かこう", 3), ...appRound('kakudo', 'kaku-reflex', "180°より 大きい 角を かこう", 3), ...appRound('kakudo', 'kaku-tri', "三角形を かこう", 3), ...appRound('kakudo', 'kaku-order', "かき方の 手順", 3)],
+  '180°をこえる角': [...koeruKaku, ...appRound('kakudo', 'ookii-plus', "180°＋○°", 3), ...appRound('kakudo', 'ookii-minus', "360°−○°", 3), ...appRound('kakudo', 'ookii-which', "式を えらぼう", 3), ...appRound('kakudo', 'ookii-measure', "分度器と 計算", 3)],
+  '三角じょうぎの角': [...sankakujougi, ...appRound('kakudo', 'jougi-know', "三角じょうぎの 角", 3), ...appRound('kakudo', 'jougi-add', "ならべた 角", 3), ...appRound('kakudo', 'jougi-sub', "重ねた 角", 3), ...appRound('kakudo', 'jougi-make', "つくれる 角は？", 3)],
 };

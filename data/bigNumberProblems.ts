@@ -7,6 +7,7 @@
  * 漢数字変換・億兆表記フォーマッタ・位の名前を関数化し、決定的に問題を生成する。
  */
 import type { Problem } from '../types';
+import { appRound } from './appRounds';
 import { labeledNumberLineSvg } from '../utils/mathSvg';
 
 interface TextExtra {
@@ -447,13 +448,13 @@ const cardSets2ndExtra: Problem[] = cardSets2nd.flatMap((digits) => {
 const seisuuzukuri: Problem[] = [...seisuuzukuriBase, ...cardSets4Extra, ...cardSets6Extra, ...cardSets2ndExtra];
 
 export const bigNumberProblems: Record<string, Problem[]> = {
-  '大きい数のよみかき': yomikaki,
-  '何の位・いくつ分': kurai,
-  '大きい数のいろいろな見方': mikataArr,
-  '数直線(億・兆)': suuchokusen,
-  '10倍した数': juubai,
-  '10分の1にした数': juubunnoichi,
-  '3けた×3けたのかけ算': kakezan3,
-  '末尾に0のあるかけ算': matsubi0,
-  '数字カードで整数づくり': seisuuzukuri,
+  '大きい数のよみかき': [...yomikaki, ...appRound('ookiikazu', 'yomi-man', "万までの 数", 3), ...appRound('ookiikazu', 'yomi-oku', "億の 数", 3), ...appRound('ookiikazu', 'yomi-chou', "兆の 数", 3), ...appRound('ookiikazu', 'yomi-table', "位取り表に 書こう", 3), ...appRound('ookiikazu', 'yomi-word', "人口・予算を 数字で", 3)],
+  '何の位・いくつ分': [...kurai, ...appRound('ookiikazu', 'shikumi-place', "何の位？ □の位の 数字", 3), ...appRound('ookiikazu', 'shikumi-sum', "合わせた 数", 3), ...appRound('ookiikazu', 'shikumi-collect', "何こ 集めた 数？", 3), ...appRound('ookiikazu', 'shikumi-word', "文章題（人口・予算）", 3)],
+  '大きい数のいろいろな見方': [...mikataArr, ...appRound('ookiikazu', 'shikumi-view', "いろいろな 見方", 3), ...appRound('ookiikazu', 'shikumi-explain', "正しい 説明は どれ？", 3), ...appRound('ookiikazu', 'kurabe-sign', "数の 大小（けた数が ちがう）", 3), ...appRound('ookiikazu', 'kurabe-sign2', "数の 大小（けた数が 同じ）", 3), ...appRound('ookiikazu', 'keisan-unit', "億・兆の たし算・ひき算", 3), ...appRound('ookiikazu', 'keisan-addsub', "単位が ちがう たし算・ひき算", 3)],
+  '数直線(億・兆)': [...suuchokusen, ...appRound('ookiikazu', 'suuchoku-read', "目もりを 読もう", 3), ...appRound('ookiikazu', 'suuchoku-place', "点を おこう", 3), ...appRound('ookiikazu', 'suuchoku-scale', "1目もりは いくつ？", 3)],
+  '10倍した数': [...juubai, ...appRound('ookiikazu', 'bai-10', "10倍・100倍・1000倍", 3), ...appRound('ookiikazu', 'bai-mix', "もとの数・何倍？", 3), ...appRound('ookiikazu', 'bai-word', "文章題（10倍・10分の1）", 3)],
+  '10分の1にした数': [...juubunnoichi, ...appRound('ookiikazu', 'bai-tenth', "10分の1・100分の1", 3)],
+  '3けた×3けたのかけ算': [...kakezan3, ...appRound('ookiikazu', 'keisan-hissan', "3けた×3けたの 筆算", 3), ...appRound('ookiikazu', 'keisan-word', "文章題（予算・人口）", 3)],
+  '末尾に0のあるかけ算': [...matsubi0, ...appRound('ookiikazu', 'keisan-mul', "○万×○・○億×○", 3), ...appRound('ookiikazu', 'keisan-kufuu', "0の ある かけ算の くふう", 3)],
+  '数字カードで整数づくり': [...seisuuzukuri, ...appRound('ookiikazu', 'kurabe-make', "カードで いちばん 大きい・小さい数", 3), ...appRound('ookiikazu', 'kurabe-near', "○に いちばん 近い数", 3), ...appRound('ookiikazu', 'kurabe-cond', "条件つきの 数づくり", 3)],
 };

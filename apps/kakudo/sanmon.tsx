@@ -18,7 +18,7 @@ export const KAKUDO_ROUNDS: Record<string, AppRoundDef> = {
   ),
   // エラーハンター（正しい？ まちがい？ → なおす）。記録の名前は 画面が付ける（eh-judge / eh-fix）
   error: {
-    levels: ['eh-judge'],
+    levels: ['eh-kakudo'],
     make: () => generateEH(),
     Round: ({ onResult, onMiss }) => <ErrorRound onNext={noop} onResult={onResult} onMiss={onMiss} />,
   },
