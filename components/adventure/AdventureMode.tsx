@@ -18,11 +18,12 @@ import { ELEMENTS } from '../../data/adventure/elements';
 import { CHAMPION, ELITE_FOUR, RIVALS, getNpcSprite } from '../../data/adventure/people';
 import {
   useAdventureStore, canChallengeLeague, gymProgress, earnedAdventureTitles,
-  shrinesInTown, pendingTeamChapter, canEnterHideout, evolvableInParty,
+  shrinesInTown, readyShrineIds, pendingTeamChapter, canEnterHideout, evolvableInParty,
   ambushCondition, kidnappedInTown, pickKidnapCandidate, scaledOpponentLevel, legendOpponentLevel, partyHpTotals,
 } from '../../store/adventureStore';
 import { missingLines } from '../../data/adventure/gymRequirements';
 import { getLegend, legendsInTown } from '../../data/adventure/legends';
+import { requestSaveCheckpoint } from '../../services/portal';
 import { isLegendHell } from '../../data/adventure/legendHell';
 import {
   TEAM_MEMBERS, TEAM_HIDEOUT, TEAM_CHAPTERS,
@@ -205,6 +206,14 @@ const AdventureMode: React.FC<Props> = ({
     if (uid) void store.loadFromCloud(uid);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uid]);
+
+  // いちど「挑める」になった祠は 閉じない（2026-12-11 先生と決めた）。単元アプリの熟達が まちがいで 0 に戻っても 祠は ひらいたまま。
+  // 条件が変わりうるとき（バッジ・つかまえた数・仲間・アプリ側の熟達）だけ 数えなおして、増えた分だけ 覚える（markShrinesReady）
+  useEffect(() => {
+    if (!save.started) return;
+    useAdventureStore.getState().markShrinesReady(readyShrineIds(save, appMastery));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [save.started, save.townId, save.badges.length, save.dexCaught.length, save.legends.length, save.champion, appMastery]);
 
   const town: TownDef = useMemo(
     () => (save.townId === LEAGUE_TOWN.id ? LEAGUE_TOWN : getTown(save.townId) ?? TOWNS[0]),
@@ -898,6 +907,8 @@ const AdventureMode: React.FC<Props> = ({
     const setup = battle;
     setBattle(null);
     if (!setup) return;
+    // バトルのおわりは セーブの区切り（経験値・レベル・ごほうびが入ったあとに送る。前に送ってから2分たっていなければ あいたときに1回。services/portal.ts）
+    window.setTimeout(requestSaveCheckpoint, 1500);
 
     if (result.mpGained > 0) onAddMathPoints(result.mpGained);
 

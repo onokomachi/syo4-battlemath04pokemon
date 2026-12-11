@@ -55,13 +55,26 @@
 | 通信 | 間かく・まとめかた | 失敗したとき |
 |---|---|---|
 | 学習の記録（`sync_events`。`syncLearningToPortal`） | 答えたあと 2秒（±20%）まとめて 1回。画面を閉じるときは すぐ | 5秒 → 10 → 20 … 最大2分（±25%）で やり直す。記録は 端末が「送れたところまで」を覚えている（kit） |
-| セーブ（`sanmon_save_put`。`pushSave`） | 成功したら 次は **30秒あける**。バトル中の 10秒ごと・60秒ごとの 呼び出しは この間は 送らない。へやを作る・入る前と 画面を閉じるときは force（あけない） | 15秒 → 30 → 60 … 最大10分。force も 失敗中は 5秒に1回まで。**同じ約40万バイトを 毎回 送りつづけない** |
+| セーブ（`sanmon_save_put`。`pushSave`） | **区切りで送る**（2026-12-11）：バトルのおわり・つかまえた・町の移動・バッジ・伝説・進化（`requestSaveCheckpoint`）。前の成功から **2分**（±20%）あける。あいていなければ 捨てずに あいたとき1回。とりこぼしの保険（ログが増えたときの 10秒タイマー・1分の見まわり）は 前の成功から **5分**あける。画面をかくす・へやを作る・入る前・名乗ったときは force（あけない）。中身が前と同じなら 送らない。本文は gzip（下の「セーブの形」） | 15秒 → 30 → 60 … 最大10分（区切り・保険とも）。force も 失敗中は 5秒に1回まで。**同じ大きな本文を 毎回 送りつづけない** |
 | スタミナ・町（`sanmon_status`）・モード（`sanmon_modes`）の読みなおし（`useSanmonPortal`） | 重なったら 1本。status は 8秒以内・modes は 30秒以内に 読んでいれば 読まない。画面にもどったときは **60秒以上 はなれていたときだけ**。バトルを始めたときは status だけ（modes は 読まない） | モードの定期読みなおし（2分ごと・±20%）は 失敗したら 4分 → 5分に のばす |
 | クラス対戦（`ClassDuel`。`docs/DUEL.md`） | 対戦中 **10秒**（合図が つながらないときだけ 4秒）・へや一覧 **15秒**（同 6秒）。±20%。変わったときは 合図（Realtime の broadcast）で すぐ | 失敗がつづいたら 間をのばす（対戦中は 最大20秒・一覧は 最大30秒） |
 | `app_open_for`・`portal_app_config` | kit が出す（SANMON は 直接 呼ばない）。kit の 開け閉めの覚え（`openCache`。60秒は通信しない）を取りこむと へる | kit |
 - **対戦中の読みなおしは「まだいるよ」の知らせも兼ねる**（サーバは 30秒 来ないと いなくなった あつかい）。10秒より 長くしない。
 - 失敗を「また すぐ」で 送り直さない（35人が いっせいに やり直して つまりを ひどくする）。やり直しには かならず ばらつき（`jitter`・`backoffDelay`）を入れる。
 - 見積もり（`node scripts/load-test.mjs --dry`。通信なし）：35人 1分あたり 修正前 約630回／修正後 約500回（−20%）、140人 約2500回／約1900回（−24%）。対戦中の `sanmon_duel_state` は 半分ちかくに。
+
+## セーブの形・記録の問題文・いちど開いた町（2026-12-11）
+- **セーブの形 v2**（`services/portal.ts` の `packSave`・`unpackSave`）：`{ savedAt, v: 2, keys: { bm_adventure_v1 だけ }, gz: base64(gzip(JSON(のこりのキー))) }`。
+  **`bm_adventure_v1` は ふつうの文字列のまま `keys` に残す**（サーバの クラス対戦 `sanmon_pduel_create/join` が `sanmon_save.data -> keys -> bm_adventure_v1` の `owned` からレベルを読む。ここを圧縮すると対戦が こわれる）。
+  `CompressionStream` が無い端末は 古い形（v1：`{ savedAt, keys: { 全部 } }`）で送る。読むほうは v1・v2 どちらも読む。v2 を ほどけない端末は **何も取りこまない**（一部だけ入れると 古いキーが まざる）。
+  サーバの SQL は かえていない（`p_data` は jsonb のまま。上限 `pg_column_size < 1,000,000`）。大きさ：重い子（約520KB）→ 約70KB、ふつうの子（約270KB）→ 約36KB（`node scripts/measure-save-size.mjs --heavy|--typical`。合成データなので 実際の圧縮率は これより 悪いことがある）。
+  道場の1問ごとの記録（`bm_dojo_<アプリ>` の `logs`）は セーブには **きょうの分と最新50件だけ**（`slimDojo`。熟達・ふくしゅうの予定は そのまま。本体は kit の `createSyncedStorage` がサーバに送っている）。
+  ほかに 大きいが まだ へらしていないもの（先生の決めが要る）：`bm_adventure_slots_v1`（手動スロット5つ＝最大5倍）・`fb_test_records_v1`（本番テスト30件の 設問ごと）・`battleMathLearningRecords`（練習のたびに1件・上限なし）・日ごとに ふえる `bm_dq_*`/`bm_wq_*`。
+  検査：`node scripts/verify-save-sync.mjs`（`npm run check` に入っている）。
+- **記録の問題文（`learning_event.label`）は まちがい・とちゅうでやめたときだけ**：正解は「れんしゅう：」「ふくしゅう：」「バトル：」「デュエル：」の はじめだけ（`toLogs`）。
+  **この はじめの部分は サーバの スタミナ集計が 見ている**（`_sanmon_ev`：アプリの無い町は label が `れんしゅう：%`・`ふくしゅう：%` の正解を町のスタミナに数える／本番テストは `本番テスト（セット名 モード）…` の `（…` から 町を決める）。消さない・変えない（`docs/STAMINA.md`）。
+- **いちど開いた町は 閉じない**（先生と決めた）：町を開く判定は kit の `sanmonUnits`（メーター4つ）。熟達は まちがえると 0 に戻るので、前は 開いていた町が また 閉じた。いまは ①サーバの表 `sanmon_town_open`（kit の `fetchSanmonStatus` が `opened_towns` を `status.opened` に入れ、メーターで開いたのに まだ覚えていない町を `sanmon_town_open_mark` で あずける）②端末の覚え `bm_open_towns_v1`（`services/stickyOpen.ts`。子ども別・セーブに入る。サーバの SQL がまだでも この端末では 開いたまま）の **どちらか** にあれば 開いている（`useSanmonPortal` の `units`）。足すだけで 減らさない。おためし・体験（台帳）・デモは これまでどおり。SQL は `supabase-sql/2026-12-11-sanmon-town-open.sql`。検査 `node scripts/verify-sticky-open.mjs`。
+  祠も同じ（`AdventureSave.shrineReady`。`docs/BATTLE.md`）。
 
 ## 負荷テスト（`scripts/load-test.mjs`。2026-12-10）
 N人の子どもが SANMON の ぼうけん・クラス対戦・記録の送信を するのと 同じ順番・間かくで、**本物の関数**を呼ぶ。毎分の 成功・失敗・かかった時間（p50/p95/max）を出す。**本番のサーバに負荷をかけるので、先生の了解のあと 授業のない時間に 流す。**

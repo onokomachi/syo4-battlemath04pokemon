@@ -203,12 +203,48 @@ const inTown = store.shrinesInTown(baseSave(), bunsu.townId, appFull('bunsuu4', 
 ok(inTown.length >= 1 && inTown.find((x) => x.legend.id === 'legend-bunsu')?.ready, 'shrinesInTown も アプリ側の熟達を使う');
 ok(!store.shrinesInTown(baseSave(), bunsu.townId).find((x) => x.legend.id === 'legend-bunsu')?.ready, 'shrinesInTown：appMastery なしなら SANMON の中だけ');
 
+// ---- 4b. いちど開いた祠は 閉じない（shrineReady。2026-12-11）----
+mem.clear();
+{
+  const withApp = appFull('bunsuu4', allSkills('fraction'));
+  const full = () => ({ ...store.useAdventureStore.getState().save, ...baseSave() });   // 幻の判定が seen・owned も読むので 完全な形で
+  const dropped = appFull('bunsuu4', []);           // まちがえて 熟達が 0 に戻った
+  // いまの計算では 閉じる（これが「閉じていた」ふるまい）
+  ok(!store.shrineState(baseSave(), bunsu, dropped).ready, 'shrineReady なし：熟達が 0 に戻ると 閉じる（これまでの計算）');
+  // readyShrineIds は 開いている祠を 返す
+  ok(store.readyShrineIds(full(), withApp).includes('legend-bunsu'), 'readyShrineIds：アプリの熟達で 開いた祠を 返す');
+  ok(!store.readyShrineIds(full(), dropped).includes('legend-bunsu'), 'readyShrineIds：開いていない祠は 返さない');
+  // 覚えると、熟達が 0 に戻っても ready のまま
+  const st = store.useAdventureStore;
+  st.getState().markShrinesReady(store.readyShrineIds(full(), withApp));
+  const saved = st.getState().save;
+  ok(saved.shrineReady?.includes('legend-bunsu'), 'markShrinesReady：save.shrineReady に入る');
+  s = store.shrineState(saved, bunsu, dropped);
+  ok(s.ready && s.missing.length === 0, `覚えた祠は 熟達が 0 に戻っても 開いたまま。missing=${s.missing}`);
+  ok(store.shrinesInTown(saved, bunsu.townId, dropped).find((x) => x.legend.id === 'legend-bunsu')?.ready, 'shrinesInTown も 開いたまま');
+  // 足すだけ・二重に入れない・保存（bm_adventure_v1）に出る
+  const before = JSON.stringify(saved.shrineReady);
+  st.getState().markShrinesReady(['legend-bunsu']);
+  ok(JSON.stringify(st.getState().save.shrineReady) === before, 'markShrinesReady：同じ祠は 二重に入れない');
+  ok(JSON.parse(mem.get('bm_adventure_v1')).shrineReady.includes('legend-bunsu'), 'bm_adventure_v1 に shrineReady が 保存される（セーブに入る）');
+  // 覚えていない別の祠は 閉じたまま
+  ok(!store.shrineState(saved, bai, dropped).ready, '覚えていない祠は 開かない');
+  // 古いセーブ（shrineReady なし）でも 落ちない
+  const { shrineReady: _x, ...old } = saved;
+  ok(!store.shrineState(old, bunsu, dropped).ready, '古いセーブ（shrineReady なし）は これまでどおり');
+  // 新しくはじめる（リセット）と 消える
+  st.getState().resetGame();
+  ok(!(st.getState().save.shrineReady ?? []).length, 'resetGame で shrineReady も 空に');
+}
+mem.clear();
+
 // ---- 5. 祠の状態を出す所は ぜんぶ同じ値を渡している（ソースの点検）----
 {
   const src = fs.readFileSync(path.join(root, 'components/adventure/AdventureMode.tsx'), 'utf8');
   const calls = [...src.matchAll(/shrinesInTown\(([^)]*)\)/g)].map((m) => m[1]);
   ok(calls.length >= 2, `AdventureMode の shrinesInTown の呼び出し（いま ${calls.length}）`);
   for (const c of calls) ok(/appMastery/.test(c), `shrinesInTown(${c}) に appMastery を渡していない`);
+  ok(/readyShrineIds\(save, appMastery\)/.test(src) && /markShrinesReady/.test(src), 'AdventureMode が 開いた祠を markShrinesReady で 覚えている（いちど開いた祠は閉じない）');
   ok(/appMastery=\{portal\.appMastery\}/.test(fs.readFileSync(path.join(root, 'App.tsx'), 'utf8')), 'App.tsx が AdventureMode に portal.appMastery を渡していない');
   const all = [];
   const walk = (d) => { for (const f of fs.readdirSync(d, { withFileTypes: true })) {

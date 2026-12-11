@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { getStudent, subscribeStudent, isTrial, trialAllows, type StudentIdentity } from 'learning-app-kit/sync';
 import { usePortalConfig } from 'learning-app-kit/react';
 import {
-  fetchSanmonStatus, fetchSanmonModes, staminaForTown, sanmonUnits, sanmonShards, spendStamina, isModeOpen, SANMON_RULES,
+  fetchSanmonStatus, fetchSanmonModes, staminaForTown, sanmonUnits, sanmonMeterOpenKeys, sanmonShards, spendStamina, isModeOpen, SANMON_RULES,
   modeLockMessage, isSchoolHoursLocked, reportLockHit, sanmonBattleCost,
   type SanmonStatus, type SanmonUnitProgress, type SanmonModes, type SanmonModeKey,
 } from 'learning-app-kit/sanmon';
@@ -17,6 +17,7 @@ import { PORTAL, isPortalConfigured } from '../services/portal';
 import { useLevelCaps } from '../data/adventure/growth';
 import { appMasteryByUnit, type AppMasteryByUnit } from '../utils/shrineMastery';
 import { isDemo } from '../services/saveProfile';
+import { loadOpenedTowns, recordOpenedTowns, unionTowns } from '../services/stickyOpen';
 import { backoffDelay, jitter } from '../services/netPolicy';
 import {
   trialLedgerActive, getTrialLedger, subscribeTrialLedger, spendTrialBattle, ledgerUnits, earnedTodayTotal, SANMON_TRIAL_RULES,
@@ -178,11 +179,23 @@ export function useSanmonPortal(): SanmonPortal {
   const ledger = useMemo(() => (trialMode ? getTrialLedger() : null), [trialMode, ledgerVer]);
 
   // デモモード（アプリ紹介用）は すべての町を開く（記録は送らない・セーブは端末だけ。services/saveProfile.ts）
+  // いちど開いた町は 閉じない（2026-12-11）。サーバの opened_towns（kit が status.opened に入れる）＋端末の覚え（services/stickyOpen.ts）。
+  // 読みこむ前・オフライン・サーバの SQL がまだのときも、この端末で開いた町は 開いたまま。名乗っていない・台帳・デモには 使わない
+  const [stickyVer, setStickyVer] = useState(0);
+  useEffect(() => {
+    if (!student || !status || ledger || isDemo() || trial) return;
+    const meter = sanmonMeterOpenKeys(status);
+    if (recordOpenedTowns(student.studentId, unionTowns(status.opened, meter) ?? [])) setStickyVer((v) => v + 1);
+  }, [student, status, ledger, trial]);
   const units = useMemo(() => {
     if (ledger) return ledgerUnits(ledger);
-    const u = sanmonUnits(status);
+    const local = student && !trial ? loadOpenedTowns(student.studentId) : [];
+    const base: SanmonStatus | null = status ?? (local.length ? { stamina: 0, earnedToday: 0, apps: {} } : null);
+    const merged = base ? { ...base, opened: unionTowns(base.opened, local) } : null;
+    const u = sanmonUnits(merged);
     return isDemo() ? u.map((x) => ({ ...x, open: true })) : u;
-  }, [status, ledger]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status, ledger, student, trial, stickyVer]);
   const lockedUnitNames = useMemo(() => {
     const open = new Set(units.filter((u) => u.open).map((u) => u.name));
     return new Set(MATH_CATEGORIES.map((c) => c.name).filter((n) => !open.has(n)));
