@@ -8,6 +8,7 @@ import React, { useMemo, useState } from 'react';
 import {
   MONSTER_DEX, LEGEND_DEX, getMonster, getMonsterSprite, statsAtLevel, expToNext,
 } from '../../data/adventure/monsters';
+import { MonsterSilhouette } from './MonsterSilhouette';
 import { ELEMENTS, getStrongAgainst, getWeakAgainst } from '../../data/adventure/elements';
 import { TOWNS, BADGE_NAMES } from '../../data/adventure/towns';
 import { LEAGUE_TOWN } from '../../data/adventure/league';
@@ -122,13 +123,17 @@ export const DexScreen: React.FC<{ onClose: () => void }> = ({ onClose }) => {
               style={{ borderColor: got ? el.color : 'transparent' }}
             >
               <div className="relative aspect-square">
-                <img
-                  src={getMonsterSprite(m.id)}
-                  alt=""
-                  className="w-full h-full object-contain"
-                  style={{ filter: got ? 'none' : 'brightness(0) opacity(0.45)' }}
-                  onError={e => { (e.currentTarget as HTMLImageElement).style.opacity = '0.15'; }}
-                />
+                {got ? (
+                  <img
+                    src={getMonsterSprite(m.id)}
+                    alt=""
+                    className="w-full h-full object-contain"
+                    onError={e => { (e.currentTarget as HTMLImageElement).style.opacity = '0.15'; }}
+                  />
+                ) : (
+                  // まだ つかまえていない：本物の絵は読みこまない（長押しで見られないように）
+                  <MonsterSilhouette className="w-full h-full" />
+                )}
                 {got && <span className="absolute -top-1 -right-1 text-lg">⚪</span>}
               </div>
               <p className={`text-[11px] sm:text-xs font-black truncate ${got || seen ? 'text-slate-800' : 'text-white/50'}`}>
@@ -151,12 +156,16 @@ export const DexScreen: React.FC<{ onClose: () => void }> = ({ onClose }) => {
             onClick={e => e.stopPropagation()}
           >
             <div className="flex gap-4">
-              <img
-                src={getMonsterSprite(detail.id)}
-                alt=""
-                className="w-32 h-32 sm:w-44 sm:h-44 object-contain shrink-0"
-                onError={e => { (e.currentTarget as HTMLImageElement).style.opacity = '0.2'; }}
-              />
+              {caughtIds.has(detail.id) ? (
+                <img
+                  src={getMonsterSprite(detail.id)}
+                  alt=""
+                  className="w-32 h-32 sm:w-44 sm:h-44 object-contain shrink-0"
+                  onError={e => { (e.currentTarget as HTMLImageElement).style.opacity = '0.2'; }}
+                />
+              ) : (
+                <MonsterSilhouette className="w-32 h-32 sm:w-44 sm:h-44 shrink-0" />
+              )}
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-bold text-slate-400">No.{detail.no}</p>
                 <h3 className="text-3xl font-black text-slate-800">{detail.name}</h3>
@@ -199,20 +208,26 @@ export const DexScreen: React.FC<{ onClose: () => void }> = ({ onClose }) => {
               <div className="mt-2 rounded-2xl bg-amber-50 border-2 border-amber-300 p-3">
                 <p className="text-amber-700 text-xs font-black mb-2">しんか</p>
                 <div className="flex items-center gap-3">
-                  <img
-                    src={getMonsterSprite(detail.id)}
-                    alt=""
-                    className="w-16 h-16 object-contain shrink-0"
-                    style={{ filter: caughtIds.has(detail.id) ? 'none' : 'brightness(0) opacity(0.35)' }}
-                  />
+                  {caughtIds.has(detail.id) ? (
+                    <img
+                      src={getMonsterSprite(detail.id)}
+                      alt=""
+                      className="w-16 h-16 object-contain shrink-0"
+                    />
+                  ) : (
+                    <MonsterSilhouette faint className="w-16 h-16 shrink-0" />
+                  )}
                   <span className="text-2xl">➡</span>
-                  <img
-                    src={getMonsterSprite(detail.evolution.id)}
-                    alt=""
-                    className="w-20 h-20 object-contain shrink-0"
-                    style={{ filter: evolvedIds.has(detail.id) ? 'none' : 'brightness(0) opacity(0.35)' }}
-                    onError={e => { (e.currentTarget as HTMLImageElement).style.opacity = '0.2'; }}
-                  />
+                  {evolvedIds.has(detail.id) ? (
+                    <img
+                      src={getMonsterSprite(detail.evolution.id)}
+                      alt=""
+                      className="w-20 h-20 object-contain shrink-0"
+                      onError={e => { (e.currentTarget as HTMLImageElement).style.opacity = '0.2'; }}
+                    />
+                  ) : (
+                    <MonsterSilhouette faint className="w-20 h-20 shrink-0" />
+                  )}
                   <div className="min-w-0">
                     <p className="text-lg font-black text-slate-800">
                       {evolvedIds.has(detail.id) ? detail.evolution.name : '？？？'}

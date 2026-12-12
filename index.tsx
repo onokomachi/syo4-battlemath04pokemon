@@ -10,6 +10,10 @@ import { JoinGate } from 'learning-app-kit/react';
 import { PORTAL } from './services/portal';
 import { enterDemo, isDemo, trialOnClassDevice } from './services/saveProfile';
 import { endTrial } from 'learning-app-kit/sync';
+import { installImageProtection } from './utils/protectImages';
+
+// 絵の長押し・ドラッグ・右クリックで「画像を保存」を出さない（ここの1か所。utils/protectImages.ts）
+installImageProtection();
 
 // 子ども用ハブから #c=<学級コード>&n=<番号> 付きで来たら、その子として名乗る（await しない）
 void adoptStudentFromUrl(PORTAL);
