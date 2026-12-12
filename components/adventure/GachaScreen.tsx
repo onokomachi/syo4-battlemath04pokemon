@@ -12,6 +12,7 @@ import { useAdventureStore } from '../../store/adventureStore';
 import { ITEMS } from '../../data/adventure/adventureTypes';
 import { ELEMENTS } from '../../data/adventure/elements';
 import { getMonsterSprite } from '../../data/adventure/monsters';
+import { MonsterSilhouette } from './MonsterSilhouette';
 import {
   GACHA_ITEM_TABLE, GACHA_RULES, LEARNING_REWARDS, RARITY_LABEL, STICKERS, STICKER_TIERS, STICKER_TIER_WEIGHT,
   STICKER_WEIGHT, stickersOfTier, type GachaPrize, type StickerDef, type StickerTier,
@@ -178,8 +179,13 @@ export const GachaScreen: React.FC<{
                     className="rounded-2xl border-4 p-1.5 text-center"
                     style={{ borderColor: n > 0 ? ELEMENTS[st.type].color : '#e2e8f0', background: n > 1 ? '#fffbeb' : '#fff' }}
                   >
-                    <img src={getMonsterSprite(st.id)} alt="" loading="lazy"
-                      className={`w-full aspect-square object-contain ${n > 0 ? '' : 'brightness-0 opacity-15'}`} />
+                    {n > 0 ? (
+                      <img src={getMonsterSprite(st.id)} alt="" loading="lazy"
+                        className="w-full aspect-square object-contain" />
+                    ) : (
+                      // まだ もっていない シール：本物の絵は読みこまない（長押しで見られないように）
+                      <MonsterSilhouette faint className="w-full aspect-square" />
+                    )}
                     <p className="text-[10px] font-black text-slate-700 leading-tight mt-0.5 truncate">{n > 0 ? st.name : '？？？'}</p>
                     {n > 1 && <p className="text-[9px] font-black text-amber-500">✨ ×{n}</p>}
                   </button>
