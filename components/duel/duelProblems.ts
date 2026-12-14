@@ -6,7 +6,7 @@
  * アプリと同じ答え方の問題は数字が出るたびに変わるので「同じレベル・ちがう数字」になる。
  */
 import type { SpeedProblem } from '../../types';
-import { CARD_DEFINITIONS } from '../../constants';
+import { CARD_DEFINITIONS } from '../../data/cardDefinitions';
 import { APP_ROUND_SUBTOPICS, isAppRoundProblem } from '../../data';
 import { pickIndex } from '../../services/duel';
 import { checkAnswer } from '../../utils/answerChecker';

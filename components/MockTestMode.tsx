@@ -216,7 +216,7 @@ const buildTest = (set: TestSet, mode: TestMode): TestQuestion[] => {
 
 interface MockTestModeProps {
   onExit: () => void;
-  /** テスト結果のバッジ判定・Firestore同期(App側で progressionStore に接続) */
+  /** テスト結果のバッジ判定(App側で progressionStore に接続) */
   onTestFinished?: (bests: TestBests, detail: { mode: TestMode; omoteScore: number; uraScore: number; total: number }) => void;
 }
 

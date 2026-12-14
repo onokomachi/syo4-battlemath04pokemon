@@ -72,23 +72,17 @@ npm install
 npm run dev
 ```
 
-### Firebase(オンライン機能)の設定
+### 学級ポータル（オンライン機能）
 
-Firebase未設定でも**オフラインモード(端末内保存)で全学習機能が動作**します。
-ログイン・PvP・端末をまたぐ記録同期・先生向け機能を使う場合のみ設定してください。
-
-1. [Firebase Console](https://console.firebase.google.com/) で新しいプロジェクトを作成
-2. **Authentication** → ログイン方法で「Google」を有効化
-3. **Firestore Database** → データベースを作成(本番モード)
-4. プロジェクトの設定 → ウェブアプリを追加 → 表示された設定値を `.env.example` を参考に `.env.local` へ記入
-5. `firestore.rules` をコンソールのルールにコピー、`firestore.indexes.json` のインデックスを作成
+オフラインでも**端末内保存で全学習機能が動作**します。名乗り（学級コード＋出席番号）・記録の送信・クラス対戦などは
+学級ポータル（Supabase）につながったときだけ動きます。`.env.example` を参考に `.env.local` へ
+`VITE_SUPABASE_URL` と `VITE_SUPABASE_PUBLISHABLE_KEY`（publishable キーだけ）を記入します。くわしくは `docs/PORTAL.md`。
 
 ```bash
 cp .env.example .env.local
-# VITE_FIREBASE_* を記入
 ```
 
-学校名は `VITE_SCHOOL_NAME` で設定します(ログインは自校のみの簡易方式: 組と出席番号を選ぶだけ)。
+学校名は `VITE_SCHOOL_NAME` で設定します。
 
 ## デプロイ
 
@@ -96,7 +90,7 @@ cp .env.example .env.local
 npm run build   # dist/ が生成される
 ```
 
-Vercel を使う場合はリポジトリを接続し、環境変数(`VITE_FIREBASE_*`, `VITE_SCHOOL_NAME`)を
+Vercel を使う場合はリポジトリを接続し、環境変数(`VITE_SUPABASE_*`, `VITE_SCHOOL_NAME`)を
 プロジェクト設定に登録するだけでデプロイできます。
 
 ## 技術構成
@@ -104,8 +98,8 @@ Vercel を使う場合はリポジトリを接続し、環境変数(`VITE_FIREBA
 - React 19 + TypeScript + Vite + Tailwind CSS
 - **react-three-fiber / three.js**(ぼうけんモードの3Dフィールド。選んだときだけ読みこむ動的インポート)
 - Zustand(進捗・ゲーミフィケーション状態・ぼうけんのセーブ)
-- Firebase Authentication / Cloud Firestore(任意・環境変数で注入)
-- 問題データは決定的に生成(乱数なし)— PvPで全クライアントのカード定義が一致
+- 学級ポータル（Supabase。任意・環境変数で注入）
+- 問題データは決定的に生成(乱数なし)
 - わり算のあまりは「24あまり3」形式、大きい数は「180億」と「18000000000」の両表記を正答、小数は数値比較(1.60=1.6)で採点
 
 ## 開発メモ

@@ -120,16 +120,16 @@
 
 ---
 
-## 7. セーブとFirebase
+## 7. セーブ（学級ポータル）
 
 `store/adventureStore.ts`。
 
-- 平常時は **localStorage のみ**。Firebase未設定でも全機能が動く
-- Firebase を設定してログインしている場合だけ、町の移動時とバトル終了後に
-  `adventures/{uid}` へ `setDoc(merge)` を1回
-- 端末をまたぐときは `updatedAt` が新しい方を採用するので、進行が巻きもどらない
+- 端末の保存は **localStorage**。オフラインでも全機能が動く
+- サーバへの送信・別の端末からの取りこみは `services/portal.ts`（学級ポータル。名乗っているときだけ）。
+  サーバの方が新しいときだけ取りこむので、進行が巻きもどらない（docs/PORTAL.md）
+- Firebase は使わない（2026-12-14 に `syncToCloud`・`loadFromCloud` ごと外した）
 
-フィールドを歩くたびに書き込むようなことはしていない(無料枠を使い切らないため)。
+フィールドを歩くたびに通信するようなことはしていない(無料枠を使い切らないため)。
 
 ---
 
@@ -218,7 +218,7 @@ components/
   ProblemQuestionView.tsx  問題の表示(練習モードとバトルで共有)
   ProblemAnswerPad.tsx     解答らんとキーパッド(同上)
 
-store/adventureStore.ts   セーブ(localStorage + Firebase任意同期)
+store/adventureStore.ts   セーブ(localStorage。サーバへは services/portal.ts)
 scripts/                  スプライト生成・検査
 ```
 

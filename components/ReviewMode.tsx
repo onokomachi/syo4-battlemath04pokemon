@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import type { Problem, SessionStats } from '../types';
-import { CARD_DEFINITIONS } from '../constants';
+import { CARD_DEFINITIONS } from '../data/cardDefinitions';
 import {
   getDueItems, getTotalSrsCount, markSrsCorrect, type SrsItem,
 } from '../services/spacedRepetitionService';
