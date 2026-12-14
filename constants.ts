@@ -48,12 +48,6 @@ export const INITIAL_HP = 40;
 export const calcDamage = (difficulty: number): number =>
   Math.round(difficulty * 1.5 + 1);
 
-// Admin settings
-// 管理画面アクセスはこのメールアドレスのGoogleログインのみ。
-// クライアント側の判定はUI制御にすぎないため、実効的な保護は
-// firestore.rules の isAdmin() と必ず同期させること。
-export const ADMIN_EMAILS: string[] = ['ono.yosuke@isesaki-school.ed.jp'];
-
 export const DECK_CONSTRAINTS: Record<number, number> = {
   4: 7,
   5: 3,

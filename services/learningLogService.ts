@@ -6,10 +6,8 @@
  *  - サブトピック別の習熟度(正答率+連続ノーミスによる熟達バー)
  *  - 本番テストの結果(大問別の詳細・自己ベスト・満点回数)
  *
- * 保存先は localStorage(端末)。Firestore への要約同期は呼び出し側
- * (App.tsx / MockTestMode)が users ドキュメントに対して行う。
+ * 保存先は localStorage(端末)。サーバへの送信は services/portal.ts（学級ポータル）が行う。
  */
-import { doc, setDoc, increment } from './firebaseOff';
 
 export type LogMode = 'practice' | 'battle' | 'speed' | 'review' | 'test';
 
@@ -116,7 +114,6 @@ export const recordProblemLog = (entry: Omit<ProblemLogEntry, 'id' | 'ts'>): voi
   const full: ProblemLogEntry = { ...entry, id: uuid(), ts: Date.now() };
   write(LOGS_KEY, [full, ...logs].slice(0, LOGS_CAP));
   updateMastery(entry.subTopic, entry.correct);
-  accumulateDailyPending(entry.subTopic, entry.correct);
   notifyChange();
   try { problemLogHook?.(entry); } catch { /* 育てるのに失敗しても記録は止めない */ }
 };
@@ -168,83 +165,6 @@ export const setDailyGoal = (n: number): void => write(GOAL_KEY, n);
 export const getTestRecords = (): TestRecord[] => read<TestRecord[]>(TESTS_KEY, []);
 export const getTestBests = (): TestBests =>
   read<TestBests>(BESTS_KEY, { bestOmote: 0, bestUra: 0, bestTotal: 0, perfectCounts: { omote: 0, ura: 0, total: 0 } });
-
-// ============================
-// 先生向け学習分析(日次サマリ)
-// 通信量の設計: 1問ごとには書き込まず、端末内(localStorage)に日単位で集計し、
-// セッション終了時の flush で users とは別の dailySummaries/{uid_日付} に
-// setDoc(merge) を1回だけ行う。150人が毎日使っても 数百write/日 に収まる。
-// 誤答傾向はサブトピック別の誤答数として同じドキュメントに載せる。
-// ============================
-
-export interface DailyPending {
-  date: string; // YYYY-MM-DD
-  answered: number;
-  correct: number;
-  /** サブトピック別 { 出題数, 正解数 } */
-  bySubtopic: Record<string, { a: number; c: number }>;
-}
-
-const PENDING_KEY = 'fb_daily_pending_v1';
-
-const todayStr = (): string => {
-  const d = new Date();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${d.getFullYear()}-${m}-${day}`;
-};
-
-const accumulateDailyPending = (subTopic: string, correct: boolean): void => {
-  const pending = read<DailyPending>(PENDING_KEY, { date: todayStr(), answered: 0, correct: 0, bySubtopic: {} });
-  // 日付が変わっていたら未送信分ごとリセット(端末内のみの取りこぼしは許容)
-  const p = pending.date === todayStr() ? pending : { date: todayStr(), answered: 0, correct: 0, bySubtopic: {} };
-  p.answered += 1;
-  if (correct) p.correct += 1;
-  const st = p.bySubtopic[subTopic] ?? { a: 0, c: 0 };
-  st.a += 1;
-  if (correct) st.c += 1;
-  p.bySubtopic[subTopic] = st;
-  write(PENDING_KEY, p);
-};
-
-/**
- * たまった日次サマリを Firestore に1回の setDoc(merge) で送る。
- * 呼び出し元: progressionStore.flushSessionData(セッション終了・メニュー復帰時)。
- * 未ログイン・未設定時は何もしない(端末に残り続け、次回ログイン時に送られる)。
- */
-export const flushDailySummary = async (db: any, uid: string | null): Promise<void> => {
-  if (!db || !uid) return;
-  const pending = read<DailyPending | null>(PENDING_KEY, null);
-  if (!pending || pending.answered === 0) return;
-  try {
-    let label: string | null = null;
-    try {
-      const sp = JSON.parse(localStorage.getItem('battleMathStudentProfile') || 'null');
-      label = sp?.displayLabel ?? null;
-    } catch {}
-    const bySubtopic: Record<string, { a: any; c: any }> = {};
-    Object.entries(pending.bySubtopic).forEach(([st, v]) => {
-      bySubtopic[st] = { a: increment(v.a), c: increment(v.c) };
-    });
-    await setDoc(
-      doc(db, 'dailySummaries', `${uid}_${pending.date}`),
-      {
-        uid,
-        label,
-        date: pending.date,
-        answered: increment(pending.answered),
-        correct: increment(pending.correct),
-        bySubtopic,
-        updatedAt: Date.now(),
-      },
-      { merge: true },
-    );
-    // 送信成功後にクリア
-    write(PENDING_KEY, { date: pending.date, answered: 0, correct: 0, bySubtopic: {} });
-  } catch {
-    // 失敗時はそのまま保持(次回flushで再送)
-  }
-};
 
 /** テスト結果を保存し、更新後の自己ベスト/満点回数を返す */
 export const recordTestResult = (rec: Omit<TestRecord, 'id' | 'ts'>): TestBests => {

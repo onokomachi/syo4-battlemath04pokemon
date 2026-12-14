@@ -99,7 +99,8 @@ export function syncLearningToPortal(wait = 2000): void {
  * 1問ごとのログ（直近500件）はサーバの learning_event にあるので入れない（大きいため）。
  */
 const SAVE_KEY_PATTERNS = [/^bm_/, /^battleMath/, /^fb_/];
-const EXCLUDE = new Set(['fb_problem_logs_v1', 'battleMathStudentProfile', 'fb_unit_locks_cache', 'fb_admin_emails_cache', 'bm_active_pvp_session']);
+// fb_unit_locks_cache・fb_admin_emails_cache・fb_daily_pending_v1・bm_active_pvp_session は むかしの Firebase のころの名前。もう書かないが、古い端末に残っているので 送らない
+const EXCLUDE = new Set(['fb_problem_logs_v1', 'battleMathStudentProfile', 'fb_unit_locks_cache', 'fb_admin_emails_cache', 'fb_daily_pending_v1', 'bm_active_pvp_session']);
 const SAVED_AT = 'sanmon_portal_saved_at';
 
 export function collectSave(): Record<string, string> {

@@ -5,8 +5,8 @@
 ## 学級ポータルの一部として動く（2026-10〜）
 
 - **名乗りは学級コード＋出席番号**（learning-app-kit の JoinGate／子ども用ハブからの `#c=&n=`）。氏名・Googleアカウントは使わない。
-- **Firebase は使わない**（`firebase.ts` は常に「未設定」。ログイン・PvP・ランキング・管理画面は動かない）。
-  端末内保存のオフラインモード＋学級ポータル、で動く。Firebase の SDK は入れていない（`firebase.ts` と `services/firebaseOff.ts` は名前だけの代わり。サーバとやりとりする関数は呼ばれない。`increment` などの値を作る関数は、古いコードが `db` を確かめる前に呼ぶので投げずに値を返す）。古い PvP・ランキングの画面のコードを消すのは後の片付け。
+- **Firebase は使わない**（2026-12-14 にコードも消した：`firebase.ts`・`services/firebaseOff.ts`・`hooks/usePvpConnection.ts`・古い PvP（Firestore の `rooms`）・ランキング・管理画面（GameMaster）・Google ログイン・`firestore.rules` など）。
+  端末内保存＋学級ポータル（Supabase）で動く。いまの対戦は `services/duel.ts`（Supabase）だけ。`fb_` で始まる localStorage のキー名は むかしの名前のまま（セーブの互換のため変えない）。
 - **町（ぼうけん・スピードデュエルの単元）の解放とスタミナは `learning-app-kit/sanmon` が決める**（子ども用ハブと同じ関数）。
   ここで独自に判定しない。数（練習7割・テスト8割をちがう日に3回・階段の半分・ひとりで3日、バトル1回スタミナ5）を変えるときは kit を直す。
   ぼうけんの マップでは、とじた町に この4つを1行で出す（`MapScreen` の `unitProgress`＝kit の `sanmonUnits`）。

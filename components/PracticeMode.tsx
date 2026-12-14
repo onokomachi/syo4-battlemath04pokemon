@@ -1,8 +1,6 @@
 
 import React, { useState, useMemo } from 'react';
-import type { Problem, SessionStats, StudentProfile } from '../types';
-import type { User } from '../services/firebaseOff';
-import type { Firestore } from '../services/firebaseOff';
+import type { Problem, SessionStats } from '../types';
 import MenuScreen from './MenuScreen';
 import ProblemScreen from './ProblemScreen';
 import RecordsScreen from './RecordsScreen';
@@ -14,19 +12,15 @@ import { notifyRewards } from '../services/rewardToast';
 
 interface PracticeModeProps {
   onSessionComplete: (score: number) => void;
-  db: Firestore | null;
-  user: User | null;
-  studentProfile: StudentProfile | null;
   /** ロックされた単元(ワールド)。先生が管理画面から設定 */
   lockedUnits?: Set<string>;
 }
 
 // 個別ランキングは児童のやる気を下げる可能性があるため撤去した。
-// 学習の見取りは管理画面の「学習分析」(dailySummaries)で行う。
+// 学習の見取りは先生用画面（PRISM）で行う。
 const MIX_PRACTICE_CATEGORY = 'ミックス演習';
 
-const PracticeMode: React.FC<PracticeModeProps> = ({ onSessionComplete, db, user, studentProfile, lockedUnits }) => {
-  void db; void user; void studentProfile;
+const PracticeMode: React.FC<PracticeModeProps> = ({ onSessionComplete, lockedUnits }) => {
   const [screen, setScreen] = useState<'menu' | 'problem' | 'records' | 'mix_setup' | 'mix_problem'>('menu');
   const [selectedTopic, setSelectedTopic] = useState<{ category: string; subTopic: string } | null>(null);
   // 開いていたワールドをここで保持し、問題画面から「戻る」してもMenuScreenが

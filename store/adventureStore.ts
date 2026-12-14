@@ -3,15 +3,11 @@
  *
  * 3Dアドベンチャーモード「ナンバーランド」のセーブデータ (Zustand)。
  *
- * 方針は既存の progressionStore と同じで、
- *   ・ふだんは localStorage に書く(オフラインでも全機能が動く)
- *   ・Firebase が設定されているときだけ、区切りで1回だけ Firestore に書く
- * ようにして無料枠を使いきらないようにしている。
- * (フィールドを歩くたびに書き込むようなことはしない)
+ * 方針：ふだんは localStorage に書く(オフラインでも全機能が動く)。
+ * サーバへのセーブの送信は services/portal.ts（学級ポータル）が行う。
+ * (フィールドを歩くたびに通信するようなことはしない)
  */
 import { create } from 'zustand';
-import { doc, getDoc, setDoc } from '../services/firebaseOff';
-import { db } from '../firebase';
 import { MONSTER_DEX, MONSTERS_BY_UNIT, getMonster, statsAtLevel, expToNext } from '../data/adventure/monsters';
 import { TOWNS, BADGE_NAMES, getTown } from '../data/adventure/towns';
 import { requirementFor, type GymProgress } from '../data/adventure/gymRequirements';
@@ -382,10 +378,6 @@ interface AdventureState {
    * subTopic はその問題の分野（はじめて熟達したかを見る）。
    */
   rewardForCorrect: (kind: LearningRewardKind, subTopic: string) => string[];
-
-  // --- 同期 ---
-  syncToCloud: (uid: string | null) => Promise<void>;
-  loadFromCloud: (uid: string | null) => Promise<void>;
 }
 
 export const useAdventureStore = create<AdventureState>((set, get) => {
@@ -768,31 +760,6 @@ export const useAdventureStore = create<AdventureState>((set, get) => {
         };
       });
       return messages;
-    },
-
-    // ---- Firestore 同期(任意) ----
-    // 書き込みはセッションの区切り(町の移動・バトル終了後のまとめ)でのみ呼ぶ。
-    syncToCloud: async uid => {
-      if (!db || !uid) return;
-      try {
-        await setDoc(doc(db, 'adventures', uid), get().save, { merge: true });
-      } catch { /* オフラインでも学習は続けられるので握りつぶす */ }
-    },
-
-    loadFromCloud: async uid => {
-      if (!db || !uid) return;
-      try {
-        const snap = await getDoc(doc(db, 'adventures', uid));
-        if (!snap.exists()) return;
-        const remote = snap.data() as AdventureSave;
-        const local = get().save;
-        // 新しい方を採用する(端末をまたいでも進行が巻きもどらない)
-        if ((remote.updatedAt ?? 0) > (local.updatedAt ?? 0)) {
-          const merged = hydrateSave(remote);
-          persist(merged);
-          set({ save: merged });
-        }
-      } catch { /* 読めなければ端末内のデータで続行 */ }
     },
   };
 });

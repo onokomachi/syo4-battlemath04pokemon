@@ -6,24 +6,19 @@
  * （既存ユーザーのデータを維持）。
  */
 import { create } from 'zustand';
-import { doc, getDoc, updateDoc, increment, arrayUnion } from '../services/firebaseOff';
-import { db } from '../firebase';
 import type { ProblemCard, BadgeDef, ActiveBooster, ShopItemDef } from '../types';
 import {
   CARD_DEFINITIONS, BADGE_DEFS, DAILY_QUEST_DEFS, WEEKLY_QUEST_DEFS,
   TITLE_DEFS, getTodayStr, getWeekStart, MATH_CATEGORIES, UNIT_KEYS, RETIRED_SHOP_ITEMS, RETIRED_HINT_TOKEN_COST } from '../constants';
 import { shuffleDeck } from '../utils/shuffle';
 import { getCategoryStats } from '../services/weaknessAnalysisService';
-import { getAllMastery, flushDailySummary } from '../services/learningLogService';
+import { getAllMastery } from '../services/learningLogService';
 import { getLoginReward } from '../components/LoginBonusModal';
 
 // ============================
 // Helpers
 // ============================
 export const expForNextLevel = (level: number): number => 100 + (level - 1) * 50;
-
-// セッション蓄積カウンター (書き込み最小化・非リアクティブ)
-export const sessionCounters = { correct: 0, answered: 0 };
 
 export interface LevelUpInfo {
   oldLevel: number;
@@ -93,9 +88,7 @@ const initHintTokens = (): number => {
 // State / Actions
 // ============================
 interface ProgressionState {
-  // 認証 (Firestore 書き込みに必要)
-  uid: string | null;
-  // 進捗 (localStorage + Firestore 同期)
+  // 進捗 (localStorage)
   mathPoints: number;
   playerLevel: number;
   playerExp: number;
@@ -109,7 +102,7 @@ interface ProgressionState {
   hintTokens: number;
   expBoosterActive: boolean;
   tutorialDone: boolean;
-  // メモリのみ (Firestore からハイドレート)
+  // メモリのみ
   loginStreak: number;
   totalWins: number;
   totalCorrectAnswers: number;
@@ -125,7 +118,6 @@ interface ProgressionState {
   pendingBadge: BadgeDef | null;
 
   // --- セッター (ハイドレート / UI 用) ---
-  setUid: (uid: string | null) => void;
   setMathPoints: (n: number) => void;
   addMathPoints: (n: number) => void;
   setPlayerLevel: (n: number) => void;
@@ -151,9 +143,7 @@ interface ProgressionState {
   handleQuestProgress: (type: 'correct' | 'pvp_match') => void;
   earnTitle: (titleId: string) => void;
   checkTitleConditions: () => void;
-  checkMonthlyChampion: () => Promise<void>;
   onCorrectAnswerEvent: (isCorrect: boolean) => void;
-  flushSessionData: () => Promise<void>;
   addBoostedMp: (amount: number) => void;
   /** CPU戦の報酬(1日の獲得上限あり・荒稼ぎ防止)。実際に付与された額を返す */
   addCpuBattleMp: (baseAmount: number) => number;
@@ -164,16 +154,7 @@ interface ProgressionState {
 }
 
 export const useProgressionStore = create<ProgressionState>((set, get) => {
-  // Firestore 書き込みヘルパー (旧 saveUserToFirestore 相当)
-  const saveUser = (updates: Record<string, any>) => {
-    const { uid } = get();
-    if (!uid || !db) return;
-    updateDoc(doc(db, 'users', uid), updates)
-      .catch((e) => console.error('Firestore update error:', e));
-  };
-
   return {
-    uid: null,
     mathPoints: initMathPoints(),
     playerLevel: initPlayerLevel(),
     playerExp: initPlayerExp(),
@@ -199,7 +180,6 @@ export const useProgressionStore = create<ProgressionState>((set, get) => {
     pendingBadge: null,
 
     // --- セッター ---
-    setUid: (uid) => set({ uid }),
     setMathPoints: (n) => set({ mathPoints: n }),
     addMathPoints: (n) => set(s => ({ mathPoints: s.mathPoints + n })),
     setPlayerLevel: (n) => set({ playerLevel: n }),
@@ -260,13 +240,6 @@ export const useProgressionStore = create<ProgressionState>((set, get) => {
       if (s.earnedBadgeIds.has(badgeId)) return;
       const badge = BADGE_DEFS.find(b => b.id === badgeId);
       if (!badge) return;
-      // Firestore にバッジ追加 (arrayUnion で冪等性確保)
-      if (s.uid && db) {
-        updateDoc(doc(db, 'users', s.uid), {
-          earnedBadgeIds: arrayUnion(badgeId),
-          mathPoints: increment(100),
-        }).catch(() => {});
-      }
       set(st => ({
         pendingBadge: badge,
         mathPoints: st.mathPoints + 100,
@@ -300,9 +273,6 @@ export const useProgressionStore = create<ProgressionState>((set, get) => {
         if (!dDone.has(q.id) && (dNext[q.id] || 0) >= q.target) {
           dDone.add(q.id);
           mpGain += q.reward.mp;
-          if (s.uid && db) {
-            updateDoc(doc(db, 'users', s.uid), { mathPoints: increment(q.reward.mp) }).catch(() => {});
-          }
         }
       });
       localStorage.setItem(`${dqKey}_done`, JSON.stringify([...dDone]));
@@ -321,9 +291,6 @@ export const useProgressionStore = create<ProgressionState>((set, get) => {
         if (!wDone.has(q.id) && (wNext[q.id] || 0) >= q.target) {
           wDone.add(q.id);
           mpGain += q.reward.mp;
-          if (s.uid && db) {
-            updateDoc(doc(db, 'users', s.uid), { mathPoints: increment(q.reward.mp) }).catch(() => {});
-          }
         }
       });
       localStorage.setItem(`${wqKey}_done`, JSON.stringify([...wDone]));
@@ -344,11 +311,6 @@ export const useProgressionStore = create<ProgressionState>((set, get) => {
       const s = get();
       if (s.earnedTitleIds.has(titleId)) return;
       if (!TITLE_DEFS.find(t => t.id === titleId)) return;
-      if (s.uid && db) {
-        updateDoc(doc(db, 'users', s.uid), {
-          earnedTitleIds: arrayUnion(titleId),
-        }).catch(() => {});
-      }
       set(st => ({ earnedTitleIds: new Set(st.earnedTitleIds).add(titleId) }));
     },
 
@@ -369,35 +331,11 @@ export const useProgressionStore = create<ProgressionState>((set, get) => {
       });
     },
 
-    checkMonthlyChampion: async () => {
-      const { uid } = get();
-      if (!db || !uid) return;
-      try {
-        const monthKey = new Date().toISOString().slice(0, 7);
-        const snap = await getDoc(doc(db, 'config', `monthly_champion_${monthKey}`));
-        const isChampion = snap.exists() && snap.data()?.winnerUid === uid;
-        if (isChampion) {
-          get().earnTitle('title_monthly_champion');
-        } else {
-          set(st => {
-            const next = new Set(st.earnedTitleIds);
-            next.delete('title_monthly_champion');
-            return {
-              earnedTitleIds: next,
-              equippedTitle: st.equippedTitle === 'title_monthly_champion' ? null : st.equippedTitle,
-            };
-          });
-        }
-      } catch {}
-    },
-
     // ============================
     // 正解イベント統合処理
     // チェイン・バッジ・クエスト・クラス蓄積
     // ============================
     onCorrectAnswerEvent: (isCorrect) => {
-      // 全回答数をトラック（正答率計算用）
-      sessionCounters.answered += 1;
       if (isCorrect) {
         // チェインカウンター更新
         const nextChain = get().chainCount + 1;
@@ -406,7 +344,6 @@ export const useProgressionStore = create<ProgressionState>((set, get) => {
         if (nextChain === 10) get().earnBadge('chain_10');
         if (nextChain === 20) get().earnBadge('chain_20');
         // 累積カウンター
-        sessionCounters.correct += 1;
         const nextCorrect = get().totalCorrectAnswers + 1;
         set({ totalCorrectAnswers: nextCorrect });
         if (nextCorrect === 1) get().earnBadge('first_correct');
@@ -422,28 +359,6 @@ export const useProgressionStore = create<ProgressionState>((set, get) => {
       }
     },
 
-    // ============================
-    // セッションデータ書き込み (Firestore quota最小化)
-    // ============================
-    flushSessionData: async () => {
-      const { uid } = get();
-      if (!uid || !db) return;
-      const updates: Record<string, any> = {};
-      if (sessionCounters.correct > 0) {
-        updates.totalCorrectAnswers = increment(sessionCounters.correct);
-        sessionCounters.correct = 0;
-      }
-      if (sessionCounters.answered > 0) {
-        updates.totalAnswered = increment(sessionCounters.answered);
-        sessionCounters.answered = 0;
-      }
-      if (Object.keys(updates).length > 0) {
-        await updateDoc(doc(db, 'users', uid), updates).catch(() => {});
-      }
-      // 先生向け学習分析: 端末に集計した日次サマリを1回のsetDoc(merge)で送信
-      await flushDailySummary(db, uid).catch(() => {});
-    },
-
     /** MPブースターが有効な場合、MP報酬を倍増して加算 */
     addBoostedMp: (amount) => {
       const s = get();
@@ -451,9 +366,6 @@ export const useProgressionStore = create<ProgressionState>((set, get) => {
         ? Math.round(amount * s.activeBooster.multiplier)
         : amount;
       set(st => ({ mathPoints: st.mathPoints + boosted }));
-      if (s.uid && db) {
-        updateDoc(doc(db, 'users', s.uid), { mathPoints: increment(boosted) }).catch(() => {});
-      }
     },
 
     // ============================
@@ -472,9 +384,6 @@ export const useProgressionStore = create<ProgressionState>((set, get) => {
       if (granted > 0) {
         localStorage.setItem(capKey, JSON.stringify(earnedToday + granted));
         set(st => ({ mathPoints: st.mathPoints + granted }));
-        if (s.uid && db) {
-          updateDoc(doc(db, 'users', s.uid), { mathPoints: increment(granted) }).catch(() => {});
-        }
       }
       return granted;
     },
@@ -505,11 +414,8 @@ export const useProgressionStore = create<ProgressionState>((set, get) => {
           levelUpInfo: { oldLevel, newLevel: currentLevel, mpReward: totalMpReward },
           playerLevel: currentLevel,
         }));
-        // increment で加算し、残高巻き戻しを防ぐ
-        saveUser({ playerLevel: currentLevel, mathPoints: increment(totalMpReward) });
       }
       set({ playerExp: currentExp });
-      saveUser({ playerExp: currentExp });
     },
 
     // ============================
@@ -519,12 +425,6 @@ export const useProgressionStore = create<ProgressionState>((set, get) => {
       const s = get();
       const reward = getLoginReward(s.loginStreak);
       set(st => ({ mathPoints: st.mathPoints + reward }));
-      if (s.uid && db) {
-        updateDoc(doc(db, 'users', s.uid), {
-          mathPoints: increment(reward),
-          loginBonusClaimedDate: getTodayStr(),
-        }).catch(() => {});
-      }
     },
 
     // ============================
@@ -538,9 +438,6 @@ export const useProgressionStore = create<ProgressionState>((set, get) => {
         if (s.ownedShopItems.has(item.id)) return;
       }
       set(st => ({ mathPoints: st.mathPoints - item.cost }));
-      if (s.uid && db) {
-        updateDoc(doc(db, 'users', s.uid), { mathPoints: increment(-item.cost) }).catch(() => {});
-      }
       // 消耗品処理
       if (item.type === 'hint_token') {
         set(st => ({ hintTokens: st.hintTokens + 1 }));
@@ -557,9 +454,6 @@ export const useProgressionStore = create<ProgressionState>((set, get) => {
       }
       // 通常アイテム（シールド・テーマ）
       set(st => ({ ownedShopItems: new Set([...st.ownedShopItems, item.id]) }));
-      if (item.type === 'streak_shield' && s.uid && db) {
-        updateDoc(doc(db, 'users', s.uid), { hasStreakShield: true }).catch(() => {});
-      }
     },
 
     // 単元マスターバッジチェック

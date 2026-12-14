@@ -58,8 +58,6 @@ interface Props {
   onSpendMathPoints: (n: number) => boolean;
   /** 児童のログイン名(なまえの初期値に使う) */
   defaultName?: string;
-  /** Firestore 同期用のUID(未ログインなら null) */
-  uid?: string | null;
   /**
    * バトルを始める前に スタミナを使う（学級ポータル）。足りなければ ok=false で、バトルは始めない。
    * 各単元アプリで練習した分がスタミナになる（learning-app-kit/sanmon）。
@@ -94,7 +92,7 @@ interface Dialogue {
 const BOSS_WILD_RATE = 0.1;
 
 const AdventureMode: React.FC<Props> = ({
-  onExit, lockedUnits, unitProgress, mathPoints, onAddMathPoints, onSpendMathPoints, defaultName, uid, onRequestBattle, appMastery, stamina, onStaminaChanged,
+  onExit, lockedUnits, unitProgress, mathPoints, onAddMathPoints, onSpendMathPoints, defaultName, onRequestBattle, appMastery, stamina, onStaminaChanged,
 }) => {
   const save = useAdventureStore(s => s.save);
   const store = useAdventureStore();
@@ -200,12 +198,6 @@ const AdventureMode: React.FC<Props> = ({
       window.removeEventListener('blur', onBlur);
     };
   }, []);
-
-  // 起動時に、Firebaseが設定されていれば新しい方のセーブを取りこむ
-  useEffect(() => {
-    if (uid) void store.loadFromCloud(uid);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [uid]);
 
   // いちど「挑める」になった祠は 閉じない（2026-12-11 先生と決めた）。単元アプリの熟達が まちがいで 0 に戻っても 祠は ひらいたまま。
   // 条件が変わりうるとき（バッジ・つかまえた数・仲間・アプリ側の熟達）だけ 数えなおして、増えた分だけ 覚える（markShrinesReady）
@@ -1130,12 +1122,10 @@ const AdventureMode: React.FC<Props> = ({
     if (after.length > 0) {
       // 続けて出す(1つ目が閉じたら2つ目)
       const chain = (i: number) => {
-        if (i >= after.length) { setDialogue(null); void store.syncToCloud(uid ?? null); return; }
+        if (i >= after.length) { setDialogue(null); return; }
         setDialogue({ ...after[i], onDone: () => chain(i + 1) });
       };
       chain(0);
-    } else {
-      void store.syncToCloud(uid ?? null);
     }
   };
 
@@ -1145,7 +1135,6 @@ const AdventureMode: React.FC<Props> = ({
   const enterLeague = () => {
     if (!canChallengeLeague(save)) return;
     store.setTown(LEAGUE_TOWN.id);
-    void store.syncToCloud(uid ?? null);
   };
 
   const handleBuy = (item: ItemId, cost: number) => {
@@ -1540,7 +1529,7 @@ const AdventureMode: React.FC<Props> = ({
       {overlay === 'map' && (
         <MapScreen
           onClose={() => setOverlay('none')}
-          onTravel={id => { store.setTown(id); void store.syncToCloud(uid ?? null); }}
+          onTravel={id => store.setTown(id)}
           onLeague={enterLeague}
           lockedUnits={lockedUnits}
           unitProgress={unitProgress}

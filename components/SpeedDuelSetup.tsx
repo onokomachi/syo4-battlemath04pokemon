@@ -4,9 +4,8 @@ import { MATH_CATEGORIES } from '../constants';
 import { BackIcon } from './Icons';
 
 interface SpeedDuelSetupProps {
-  onStart: (subtopics: string[], format: BattleFormat, mode: 'cpu' | 'pvp') => void;
+  onStart: (subtopics: string[], format: BattleFormat) => void;
   onBack: () => void;
-  isLoggedIn: boolean;
   /** ロックされた単元(ワールド)。出題対象から除外する */
   lockedUnits?: Set<string>;
 }
@@ -18,7 +17,7 @@ const SPEED_FORMATS: { key: BattleFormat; label: string; desc: string; rounds: n
   { key: 'master_duel', label: 'マスターデュエル', desc: '10問勝負・最多正解で決着', rounds: 10 },
 ];
 
-const SpeedDuelSetup: React.FC<SpeedDuelSetupProps> = ({ onStart, onBack, isLoggedIn, lockedUnits }) => {
+const SpeedDuelSetup: React.FC<SpeedDuelSetupProps> = ({ onStart, onBack, lockedUnits }) => {
   // ロックされた単元は一覧・既定選択から除外する
   const openCategories = useMemo(
     () => MATH_CATEGORIES.filter(c => !lockedUnits?.has(c.name)),
@@ -113,8 +112,8 @@ const SpeedDuelSetup: React.FC<SpeedDuelSetupProps> = ({ onStart, onBack, isLogg
   const selectedCount = selectedSubtopics.size;
   const totalCount = allSubtopics.length;
 
-  const handleStart = (mode: 'cpu' | 'pvp') => {
-    onStart(Array.from(selectedSubtopics), format, mode);
+  const handleStart = () => {
+    onStart(Array.from(selectedSubtopics), format);
   };
 
   return (
@@ -276,26 +275,15 @@ const SpeedDuelSetup: React.FC<SpeedDuelSetupProps> = ({ onStart, onBack, isLogg
         </div>
 
         {/* Start Buttons */}
-        <div className="grid grid-cols-2 gap-4 pb-4">
+        <div className="grid grid-cols-1 gap-4 pb-4">
           <button
-            onClick={() => handleStart('cpu')}
+            onClick={handleStart}
             disabled={selectedCount === 0}
             className="btn-tactical py-5 rounded-2xl font-bold tracking-[0.15em] text-base group relative overflow-hidden disabled:opacity-40"
           >
             <div className="absolute -right-4 -bottom-4 text-5xl opacity-[0.08] group-hover:opacity-[0.15] transition-all">🤖</div>
             <div className="text-lg font-black">CPU対戦</div>
             <div className="text-[10px] text-red-400 opacity-70 mt-1">コンピュータと早押し勝負</div>
-          </button>
-          <button
-            onClick={() => handleStart('pvp')}
-            disabled={!isLoggedIn || selectedCount === 0}
-            className="btn-tactical py-5 rounded-2xl font-bold tracking-[0.15em] text-base group relative overflow-hidden disabled:opacity-40"
-          >
-            <div className="absolute -right-4 -bottom-4 text-5xl opacity-[0.08] group-hover:opacity-[0.15] transition-all">⚔</div>
-            <div className="text-lg font-black">プレイヤー対戦</div>
-            <div className="text-[10px] text-red-400 opacity-70 mt-1">
-              {isLoggedIn ? 'オンラインで早押し勝負' : 'ログインが必要です'}
-            </div>
           </button>
         </div>
       </div>
