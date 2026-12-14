@@ -24,6 +24,10 @@ import { getPlayerSprite } from '../../data/adventure/people';
 import { GACHA_RULES } from '../../data/adventure/gacha';
 import { ABILITIES as POWERS, releaseMp, powerLabel, powerEffect } from '../../data/adventure/abilities';
 import { SANMON_RULES, SANMON_TRIAL_RULES, sanmonTownKeyOf, type SanmonUnitProgress } from 'learning-app-kit/sanmon';
+import { ForgettingChip } from 'learning-app-kit/react';
+import { useForgetting } from '../../services/dueState';
+import { forgettingByUnit } from '../../services/forgettingCore';
+import { unitOfSubtopic } from '../../utils/subtopicUnit';
 
 export const Panel: React.FC<{ title: string; onClose: () => void; children: React.ReactNode; accent?: string }> = ({
   title, onClose, children, accent = '#0ea5e9',
@@ -66,6 +70,8 @@ export const DexScreen: React.FC<{ onClose: () => void }> = ({ onClose }) => {
     [save.owned, save.evolved],
   );
   const progress = dexProgress(save);
+  // わすれかけ（サーバの期限。名乗っている子だけ）：つかまえた モンスターの項目の期限が来ていたら 🍂・少しうすく
+  const { view: dueView } = useForgetting();
 
   // 「でんせつ」タブだけは別枠。ふだんの図鑑(151体)と混ざらないようにしている。
   const list = unit === 'legend'
@@ -113,9 +119,11 @@ export const DexScreen: React.FC<{ onClose: () => void }> = ({ onClose }) => {
           const got = caughtIds.has(m.id);
           const seen = seenIds.has(m.id);
           const el = ELEMENTS[m.type];
+          const due = got ? dueView.kindOf.get(m.subtopic) : undefined;
           return (
             <button
               key={m.id}
+              data-due={due ?? undefined}
               onClick={() => (seen || got) && setSelected(m.id)}
               className={`rounded-2xl p-2 border-4 transition active:scale-95 ${
                 got ? 'bg-white' : seen ? 'bg-white/70' : 'bg-slate-800/60'
@@ -127,7 +135,7 @@ export const DexScreen: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                   <img
                     src={getMonsterSprite(m.id)}
                     alt=""
-                    className="w-full h-full object-contain"
+                    className={`w-full h-full object-contain ${due === 'forgetting' ? 'opacity-60' : ''}`}
                     onError={e => { (e.currentTarget as HTMLImageElement).style.opacity = '0.15'; }}
                   />
                 ) : (
@@ -135,6 +143,8 @@ export const DexScreen: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                   <MonsterSilhouette className="w-full h-full" />
                 )}
                 {got && <span className="absolute -top-1 -right-1 text-lg">⚪</span>}
+                {due === 'forgetting' && <span className="absolute -bottom-1 -left-1 text-xl" title="わすれかけ" role="img" aria-label="わすれかけ">🍂</span>}
+                {due === 'weak' && <span className="absolute -bottom-1 -left-1 text-xl" title="にがて" role="img" aria-label="にがて">💪</span>}
               </div>
               <p className={`text-[11px] sm:text-xs font-black truncate ${got || seen ? 'text-slate-800' : 'text-white/50'}`}>
                 {got || seen ? m.name : '？？？'}
@@ -169,6 +179,12 @@ export const DexScreen: React.FC<{ onClose: () => void }> = ({ onClose }) => {
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-bold text-slate-400">No.{detail.no}</p>
                 <h3 className="text-3xl font-black text-slate-800">{detail.name}</h3>
+                {caughtIds.has(detail.id) && dueView.kindOf.has(detail.subtopic) && (
+                  <div className="mt-1 flex items-center gap-2 flex-wrap">
+                    <ForgettingChip kind={dueView.kindOf.get(detail.subtopic)!} />
+                    <span className="text-xs font-bold text-slate-500">「{detail.subtopic}」を ふくしゅうで おもいだそう</span>
+                  </div>
+                )}
                 <span
                   className="inline-block mt-1 px-3 py-1 rounded-full text-white text-sm font-black"
                   style={{ backgroundColor: ELEMENTS[detail.type].color }}
@@ -571,6 +587,9 @@ export const MapScreen: React.FC<{
   const save = useAdventureStore(s => s.save);
   const allBadges = TOWNS.every(t => save.badges.includes(t.id));
   const inLeague = save.townId === LEAGUE_TOWN.id;
+  // 町ごとの わすれかけの数（名乗っている子だけ。サーバの期限）
+  const { view: dueView } = useForgetting();
+  const forgetByUnit = forgettingByUnit(dueView, unitOfSubtopic);
 
   return (
     <Panel title="ナンバーランド ちほう" onClose={onClose} accent="#16a34a">
@@ -615,6 +634,9 @@ export const MapScreen: React.FC<{
                   {t.unit}
                 </span>
                 {here && <span className="text-[11px] font-black text-amber-600">いまここ</span>}
+                {!locked && (forgetByUnit[t.unit] ?? 0) > 0 && (
+                  <span className="text-[11px] font-black text-amber-700" data-town-forgetting={forgetByUnit[t.unit]}>🍂 わすれかけ {forgetByUnit[t.unit]}</span>
+                )}
                 {townStamina && (() => {
                   const k = sanmonTownKeyOf(t.unit);
                   return k && k in townStamina

@@ -26,7 +26,8 @@ import {
 import { checkAnswer as evaluateAnswer } from '../../utils/answerChecker';
 import { shuffleDeck } from '../../utils/shuffle';
 import { generateSubtopicKeypadLayout } from '../../utils/keypadLayoutGenerator';
-import { addIncorrectToSrs, isWeakSubtopic } from '../../services/spacedRepetitionService';
+import { addIncorrectToSrs } from '../../services/spacedRepetitionService';
+import { isWeakNow } from '../../services/dueState';
 import { recordProblemLog } from '../../services/learningLogService';
 import { recordAttempt } from '../../services/weaknessAnalysisService';
 import ProblemQuestionView from '../ProblemQuestionView';
@@ -695,7 +696,7 @@ const BattleScreen: React.FC<Props> = ({ setup, onFinish }) => {
       const def = getMonster(opponents.find(o => getMonster(o.defId)?.subtopic === sub)?.defId ?? '')
         ?? oppDef;
       // 苦手ボーナス（前に まちがえた項目の正解は 1.5倍）
-      const exp = Math.round(n * expPerCorrect(def?.difficulty ?? 2) * expMult.current * (isWeakSubtopic(sub) ? WEAK_BONUS : 1));
+      const exp = Math.round(n * expPerCorrect(def?.difficulty ?? 2) * expMult.current * (isWeakNow(sub) ? WEAK_BONUS : 1));
       // その分野のモンスターだけが育つ（ほかの手持ちには入らない。2026-10-24 先生と決めた）
       const results = store.growBySubtopic(sub, n, exp);
       for (const r of results) {
@@ -715,13 +716,13 @@ const BattleScreen: React.FC<Props> = ({ setup, onFinish }) => {
     const totalCorrect = byTopic.reduce((a, [, n]) => a + n, 0);
     correctsByTopic.current = {};
     // 苦手ボーナス：前に まちがえた項目で正解して たおしたら、MP も 1.5倍
-    const weakHit = byTopic.some(([sub]) => isWeakSubtopic(sub));
+    const weakHit = byTopic.some(([sub]) => isWeakNow(sub));
     // アビリティ「こがねのつめ」：たおしたときの MP +30%
     stats.current.mp += Math.round((8 + oppLevel * 1.5) * (weakHit ? WEAK_BONUS : 1) * (1 + (pv('fortune') ?? 0)));
     const results = totalCorrect === 0
       ? []
       : byTopic.flatMap(([sub, n]) => store.growBySubtopic(
-        sub, n, Math.round(((gained * expMult.current * n) / totalCorrect) * (isWeakSubtopic(sub) ? WEAK_BONUS : 1)),
+        sub, n, Math.round(((gained * expMult.current * n) / totalCorrect) * (isWeakNow(sub) ? WEAK_BONUS : 1)),
       ));
     stats.current.exp += results.reduce((a, r) => a + r.gained, 0);
     party.forEach((p, i) => {

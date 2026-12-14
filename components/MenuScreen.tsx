@@ -5,6 +5,9 @@ import { MATH_CATEGORIES, UNIT_KEYS } from '../constants';
 import { ArchiveIcon } from './Icons';
 import { getAllMastery } from '../services/learningLogService';
 import { useProgressionStore } from '../store/progressionStore';
+import { useForgetting } from '../services/dueState';
+import { forgettingByUnit } from '../services/forgettingCore';
+import { unitOfSubtopic } from '../utils/subtopicUnit';
 
 interface MenuScreenProps {
   onSelectSubTopic: (category: string, subTopic: string) => void;
@@ -29,6 +32,9 @@ interface MenuScreenProps {
 const MenuScreen: React.FC<MenuScreenProps> = ({ onSelectSubTopic, onShowRecords, onExit, onMixPractice, lockedUnits, selectedWorldName, onSelectWorld }) => {
   const earnedBadgeIds = useProgressionStore(s => s.earnedBadgeIds);
   const mastery = useMemo(() => getAllMastery(), []);
+  // わすれかけ（サーバの期限。名乗っている子だけ）：単元ごとの数と、項目の 🍂
+  const { view } = useForgetting();
+  const forgetByUnit = useMemo(() => forgettingByUnit(view, unitOfSubtopic), [view]);
 
   const worlds = useMemo(() => MATH_CATEGORIES.map((cat, i) => {
     const subtopics = cat.groups.flatMap(g => g.subtopics);
@@ -84,6 +90,7 @@ const MenuScreen: React.FC<MenuScreenProps> = ({ onSelectSubTopic, onShowRecords
                 <span className="text-xs">
                   {w.isLocked ? '🔒' : (
                     <>
+                      {(forgetByUnit[w.cat.name] ?? 0) > 0 && <span className="font-black text-amber-300 mr-1" title="わすれかけ">🍂{forgetByUnit[w.cat.name]}</span>}
                       {w.isCleared && '🚩'}
                       {w.isMastered && '👑'}
                     </>
@@ -132,16 +139,20 @@ const MenuScreen: React.FC<MenuScreenProps> = ({ onSelectSubTopic, onShowRecords
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                             {group.subtopics.map((subTopic: string) => {
                                 const done = (mastery[subTopic]?.corrects ?? 0) > 0;
+                                const due = view.kindOf.get(subTopic);
                                 return (
                                   <button
                                       key={subTopic}
+                                      data-due={due ?? undefined}
                                       onClick={() => onSelectSubTopic(selected.name, subTopic)}
                                       className="w-full bg-slate-950/40 border border-emerald-500/10 text-emerald-100/90 p-4 rounded-xl text-sm font-bold hover:bg-emerald-500 hover:text-slate-950 hover:border-white transition-all text-left relative overflow-hidden group"
                                   >
                                       <div className={`absolute left-0 top-0 bottom-0 w-1 ${done ? 'bg-emerald-400/60' : 'bg-emerald-500/20'} group-hover:bg-white transition-colors`}></div>
                                       <span className="relative z-10 flex items-center justify-between gap-2">
                                         <span>{subTopic}</span>
-                                        {done && <span className="text-emerald-400 group-hover:text-slate-950 text-xs flex-shrink-0">✔</span>}
+                                        {due === 'forgetting' && <span className="text-amber-300 group-hover:text-slate-950 text-xs font-black flex-shrink-0" title="わすれかけ">🍂 わすれかけ</span>}
+                                        {due === 'weak' && <span className="text-indigo-200 group-hover:text-slate-950 text-xs font-black flex-shrink-0" title="にがて">💪 にがて</span>}
+                                        {done && !due && <span className="text-emerald-400 group-hover:text-slate-950 text-xs flex-shrink-0">✔</span>}
                                       </span>
                                   </button>
                                 );

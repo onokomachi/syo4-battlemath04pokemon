@@ -43,6 +43,9 @@ import { GachaScreen } from './GachaScreen';
 import { LEARNING_REWARDS } from '../../data/adventure/gacha';
 import SaveSlotsModal from './SaveSlotsModal';
 import DojoScreen from './DojoScreen';
+import { useForgetting } from '../../services/dueState';
+import { forgettingByUnit } from '../../services/forgettingCore';
+import { unitOfSubtopic } from '../../utils/subtopicUnit';
 import { dojoAvailable, prefetchDojo } from '../../services/dojo';
 import type { AppMasteryByUnit } from '../../utils/shrineMastery';
 
@@ -97,6 +100,9 @@ const AdventureMode: React.FC<Props> = ({
   const save = useAdventureStore(s => s.save);
   const store = useAdventureStore();
   const partyHp = partyHpTotals(save);
+  // わすれかけ（サーバの期限。名乗っている子だけ）：単元ごとの数。町の HUD と 祠に出す
+  const { view: dueView } = useForgetting();
+  const forgetByUnit = forgettingByUnit(dueView, unitOfSubtopic);
 
   const [overlay, setOverlay] = useState<Overlay>('none');
   const [bgmMuted, setBgmMutedState] = useState(() => isBgmMuted());
@@ -578,6 +584,9 @@ const AdventureMode: React.FC<Props> = ({
       if (!legend) return;
       const st = shrinesInTown(save, town.id, appMastery).find(x => x.legend.id === npc.legendId);
       if (!st) return;
+      // この祠の 単元の わすれかけ（名乗っている子だけ。1行だけ足す）
+      const shrineForget = legend.units.reduce((n, u) => n + (forgetByUnit[u] ?? 0), 0);
+      const forgetLine = shrineForget > 0 ? [`🍂 この祠の 単元に わすれかけが ${shrineForget}こうもく あるよ（ふくしゅうで おもいだそう）`] : [];
 
       if (st.taken) {
         setDialogue({
@@ -596,6 +605,7 @@ const AdventureMode: React.FC<Props> = ({
             '……しるしは、まだ くすんだままだ。',
             '(ひつような ことは ――)',
             ...st.missing,
+            ...forgetLine,
           ],
           onDone: () => setDialogue(null),
         });
@@ -1292,6 +1302,11 @@ const AdventureMode: React.FC<Props> = ({
         <div className="pointer-events-auto rounded-2xl bg-white/90 shadow-lg px-3 py-2 sm:px-4 sm:py-2.5 max-w-[16rem] sm:max-w-xs">
           <p className="text-lg sm:text-xl font-black text-slate-800 leading-none">{town.name}</p>
           <p className="text-[11px] sm:text-xs font-bold text-slate-500 mt-0.5">{town.unit}</p>
+          {(forgetByUnit[town.unit] ?? 0) > 0 && (
+            <p className="text-[11px] sm:text-xs font-black text-amber-700 mt-0.5" data-town-forgetting={forgetByUnit[town.unit]}>
+              🍂 わすれかけ {forgetByUnit[town.unit]} こうもく
+            </p>
+          )}
           <div className="mt-1.5 flex items-center gap-2">
             <span className="text-xs font-black text-slate-600">🏅 {save.badges.length}/{TOWNS.length}</span>
             <span className="text-xs font-black text-slate-600">⚪ {save.items.ball ?? 0}</span>
