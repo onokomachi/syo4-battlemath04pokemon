@@ -8,7 +8,7 @@
 import { create } from 'zustand';
 import type { ProblemCard, BadgeDef, ActiveBooster, ShopItemDef } from '../types';
 import {
-  CARD_DEFINITIONS, BADGE_DEFS, DAILY_QUEST_DEFS, WEEKLY_QUEST_DEFS,
+  BADGE_DEFS, DAILY_QUEST_DEFS, WEEKLY_QUEST_DEFS,
   TITLE_DEFS, getTodayStr, getWeekStart, MATH_CATEGORIES, UNIT_KEYS, RETIRED_SHOP_ITEMS, RETIRED_HINT_TOKEN_COST } from '../constants';
 import { shuffleDeck } from '../utils/shuffle';
 import { getCategoryStats } from '../services/weaknessAnalysisService';

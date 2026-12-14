@@ -10,12 +10,10 @@
 import React, { useState, useCallback, useEffect, useRef, lazy, Suspense } from 'react';
 import type { GameState, BattleFormat, StudentProfile } from './types';
 import {
-  CARD_DEFINITIONS,
   THEME_CONFIGS, DEFAULT_SCHOOL_YEAR, getCurrentSchoolYear,
   SCHOOL_NAME, TARGET_GRADE,
 } from './constants';
 import MainMenu from './components/MainMenu';
-import PracticeMode from './components/PracticeMode';
 import LevelUpModal from './components/LevelUpModal';
 import GravityBackground from './components/GravityBackground';
 import PortalLoginScreen from './components/PortalLoginScreen';
@@ -25,7 +23,6 @@ import type { SanmonModeKey } from 'learning-app-kit/sanmon';
 import { syncLearningToPortal, pushSave, pullSaveIfNewer, requestSaveCheckpoint } from './services/portal';
 import BadgeNotification from './components/BadgeNotification';
 import { checkAnswer } from './utils/answerChecker';
-import { APP_ROUND_SUBTOPICS, isAppRoundProblem } from './data';
 import { recordProblemLog, setLearningLogListener, setProblemLogHook, type TestBests } from './services/learningLogService';
 import { WEAK_BONUS, expPerCorrect } from './data/adventure/growth';
 import { isDemo } from './services/saveProfile';
@@ -34,21 +31,12 @@ import { toDuelMon, type DuelMon } from './data/partyDuel';
 import { rentalMonsters } from './data/adventure/starters';
 import { getEquippedBackground, setEquippedBackground, badgeRatio, isBackgroundUnlocked, type BackgroundId } from './utils/backgroundUnlock';
 import BackgroundFX from './components/BackgroundFX';
-import MockTestMode from './components/MockTestMode';
-import LearningLogScreen from './components/LearningLogScreen';
 import {
   SPEED_DUEL_TIME_LIMIT_SEC, SPEED_DUEL_COUNTDOWN_MS, SPEED_CPU,
   speedCpuAccuracy, SPEED_DUEL_REWARDS, CLASS_DUEL_MP_PER_CORRECT,
 } from './constants/gameBalance';
 import { addIncorrectToSrs, getDueCount, isWeakSubtopic } from './services/spacedRepetitionService';
 import { recordAttempt, getCategoryWeights } from './services/weaknessAnalysisService';
-import WeaknessPanel from './components/WeaknessPanel';
-import ItemShop from './components/ItemShop';
-import SpeedDuelSetup from './components/SpeedDuelSetup';
-import SpeedDuelBoard from './components/SpeedDuelBoard';
-import MonsterDuelSetup from './components/MonsterDuelSetup';
-import NewYearPrompt from './components/NewYearPrompt';
-import ReviewMode from './components/ReviewMode';
 import type { BattleType, Problem, SpeedProblem } from './types';
 import { useAdventureStore } from './store/adventureStore';
 import { getMonster } from './data/adventure/monsters';
@@ -59,6 +47,21 @@ import { notifyRewards, setRewardToastListener } from './services/rewardToast';
 // 3Dアドベンチャーは three.js を含み重いので、選ばれたときだけ読みこむ
 // (練習モードしか使わない児童の初期読み込みを遅くしないため)
 const AdventureMode = lazy(() => import('./components/adventure/AdventureMode'));
+// 練習・ふくしゅう・本番テスト・きろく・スピード・モンスター対戦の準備・弱点分析・アイテム・新年度は、開いたときだけ読みこむ
+// （はじめの画面に要らないので、起動で読む量をへらす。2026-12-14。問題のデータ約3,300問も ここに入る）
+const PracticeMode = lazy(() => import('./components/PracticeMode'));
+const ReviewMode = lazy(() => import('./components/ReviewMode'));
+const MockTestMode = lazy(() => import('./components/MockTestMode'));
+const LearningLogScreen = lazy(() => import('./components/LearningLogScreen'));
+const SpeedDuelSetup = lazy(() => import('./components/SpeedDuelSetup'));
+const SpeedDuelBoard = lazy(() => import('./components/SpeedDuelBoard'));
+const MonsterDuelSetup = lazy(() => import('./components/MonsterDuelSetup'));
+const WeaknessPanel = lazy(() => import('./components/WeaknessPanel'));
+const ItemShop = lazy(() => import('./components/ItemShop'));
+const NewYearPrompt = lazy(() => import('./components/NewYearPrompt'));
+// スピードデュエルの問題づくりに要る データ（全問題）。準備画面を開いたときに先読みする
+const loadCardDefinitions = () => import('./data/cardDefinitions');
+const loadProblemData = () => import('./data');
 // クラス対戦（Supabase のリアルタイム合図を使う）。開いたときだけ読み込む
 const loadClassDuel = () => import('./components/duel/ClassDuel');
 const loadCpuPartyDuel = () => import('./components/duel/CpuPartyDuel');
@@ -69,6 +72,13 @@ const CpuPartyDuel = lazy(loadCpuPartyDuel);
 
 // シャッフルは utils/shuffle.ts (Fisher-Yates)、進捗・ゲーミフィケーション状態は
 // store/progressionStore.ts (Zustand) に一本化
+
+/** 画面（練習・テストなど）の読み込み中に出す表示 */
+const ScreenLoading: React.FC = () => (
+  <div className="fixed inset-0 z-30 flex items-center justify-center">
+    <p className="text-lg font-bold text-gray-300 animate-pulse">よみこみちゅう…</p>
+  </div>
+);
 
 /** 3Dアドベンチャーの読み込み中に出す画面 */
 const AdventureLoading: React.FC = () => (
@@ -144,6 +154,12 @@ const App: React.FC = () => {
     void loadClassDuel().catch(() => {});
     void loadCpuPartyDuel().catch(() => {});
     void pushSave({ force: true });
+  }, [gameState]);
+  // スピードデュエルの準備画面を開いたら、問題づくりに要るデータを先に読みこむ（「はじめる」を押してから待たないように）
+  useEffect(() => {
+    if (gameState !== 'speed_duel_setup') return;
+    void loadCardDefinitions().catch(() => {});
+    void loadProblemData().catch(() => {});
   }, [gameState]);
   /** モンスター対戦（コンピュータ）のパーティ */
   const [cpuParty, setCpuParty] = useState<DuelMon[] | null>(null);
@@ -413,7 +429,9 @@ const App: React.FC = () => {
     setGameState('main_menu');
   };
 
-  const generateSpeedProblems = useCallback((subtopics: string[], count: number): SpeedProblem[] => {
+  const generateSpeedProblems = useCallback(async (subtopics: string[], count: number): Promise<SpeedProblem[]> => {
+    // 全問題のデータは重いので、スピードデュエルを始めるときに読みこむ（準備画面を開いたときに先読みする）
+    const [{ CARD_DEFINITIONS }, { APP_ROUND_SUBTOPICS, isAppRoundProblem }] = await Promise.all([loadCardDefinitions(), loadProblemData()]);
     // Support both subtopic names (granular) and main category names (legacy)
     const subtopicSet = new Set(subtopics);
     // アプリと同じ答え方の問題があるサブトピックは それだけを出す（ぼうけんと同じ battleProblems の決まり）
@@ -439,14 +457,20 @@ const App: React.FC = () => {
     return 0; // master_duel: most wins after all rounds
   }, []);
 
-  const startSpeedDuel = useCallback((categories: string[], format: BattleFormat, bType: BattleType = 'speed_duel') => {
+  const startSpeedDuel = useCallback(async (categories: string[], format: BattleFormat, bType: BattleType = 'speed_duel') => {
     setBattleType(bType);
     setSpeedCategories(categories);
     setBattleFormat(format);
 
     // generate problems and start
     const total = getSpeedTotalRounds(format);
-    const problems = generateSpeedProblems(categories, total);
+    let problems: SpeedProblem[];
+    try {
+      problems = await generateSpeedProblems(categories, total);
+    } catch {
+      setPortalNotice('もんだいを よみこめなかったよ。つうしんを たしかめて、もういちど ためしてね');
+      return;
+    }
     setSpeedProblems(problems);
     setSpeedTotalRounds(total);
     setSpeedRound(1);
@@ -759,7 +783,7 @@ const App: React.FC = () => {
           <SpeedDuelSetup
             onStart={(categories, format) => {
               void requestBattle('speed_duel').then((r) => {
-                if (r.ok) startSpeedDuel(categories, format, 'speed_duel');
+                if (r.ok) void startSpeedDuel(categories, format, 'speed_duel');
                 else setPortalNotice(r.message ?? 'スタミナが たりないよ');
               });
             }}
@@ -866,7 +890,7 @@ const App: React.FC = () => {
       <GravityBackground />
       <BackgroundFX background={equippedBackground} />
       <div className="relative z-10 w-full h-full">
-        {renderContent()}
+        <Suspense fallback={<ScreenLoading />}>{renderContent()}</Suspense>
         {levelUpInfo && <LevelUpModal {...levelUpInfo} onClose={() => setLevelUpInfo(null)} />}
         {pendingBadge && (
           <BadgeNotification
@@ -875,21 +899,25 @@ const App: React.FC = () => {
           />
         )}
         {showWeaknessPanel && (
-          <WeaknessPanel onClose={() => setShowWeaknessPanel(false)} />
+          <Suspense fallback={null}>
+            <WeaknessPanel onClose={() => setShowWeaknessPanel(false)} />
+          </Suspense>
         )}
         {showItemShop && (
-          <ItemShop
-            mathPoints={mathPoints}
-            ownedItems={ownedShopItems}
-            earnedTitleIds={earnedTitleIds}
-            equippedTitle={equippedTitle}
-            equippedTheme={equippedTheme}
-            hintTokens={hintTokens}
-            onPurchase={handleShopPurchase}
-            onEquipTitle={setEquippedTitle}
-            onEquipTheme={setEquippedTheme}
-            onClose={() => setShowItemShop(false)}
-          />
+          <Suspense fallback={null}>
+            <ItemShop
+              mathPoints={mathPoints}
+              ownedItems={ownedShopItems}
+              earnedTitleIds={earnedTitleIds}
+              equippedTitle={equippedTitle}
+              equippedTheme={equippedTheme}
+              hintTokens={hintTokens}
+              onPurchase={handleShopPurchase}
+              onEquipTitle={setEquippedTitle}
+              onEquipTheme={setEquippedTheme}
+              onClose={() => setShowItemShop(false)}
+            />
+          </Suspense>
         )}
         {rewardToast && (
           <div className="fixed top-14 left-1/2 -translate-x-1/2 z-[290] pointer-events-none w-[min(92vw,560px)]">
@@ -918,12 +946,14 @@ const App: React.FC = () => {
           </div>
         )}
         {showNewYearPrompt && studentProfile && (
-          <NewYearPrompt
-            profile={studentProfile}
-            currentSchoolYear={getCurrentSchoolYear()}
-            onConfirm={handleNewYearConfirm}
-            onSkip={handleNewYearSkip}
-          />
+          <Suspense fallback={null}>
+            <NewYearPrompt
+              profile={studentProfile}
+              currentSchoolYear={getCurrentSchoolYear()}
+              onConfirm={handleNewYearConfirm}
+              onSkip={handleNewYearSkip}
+            />
+          </Suspense>
         )}
       </div>
     </main>

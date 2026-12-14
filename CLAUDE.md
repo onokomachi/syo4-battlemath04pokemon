@@ -58,6 +58,7 @@ npm run build    # 本番ビルド(コミット前に必ず)
 - **サブトピックを足したら**、図鑑の名簿（`legacyDex.ts` の `ADDED_DEX_ORDER`）の**いちばん後ろ**に足し、learning-app-kit のカタログ `sanmon` も作り直す。
 - **絵・曲は同じ名前で上書きしない**（端末に1年古いまま残ることがある。上の「スタック」）。PNG を足したら `node scripts/make-webp.mjs`。
 - **まだ つかまえていない モンスター（図鑑・シール帳・しんかの先）は 本物の絵のファイルを読みこまない。`MonsterSilhouette`（形だけの SVG）を出す**（CSS の `brightness(0)` で かげにすると 長押しで本物が見られる。2026-12-12）。絵の長押し・ドラッグ・右クリックは `utils/protectImages.ts`（`index.tsx` で1回）と `index.html` の `img, canvas, svg` の CSS で止める。個々の `<img>` に足さない。
+- **起動で読む量を増やさない（2026-12-14。本体の index は 約1.47MB→0.85MB）。** 練習・ふくしゅう・本番テスト・きろく・スピード・モンスター対戦の準備・弱点分析・アイテム・新年度は `App.tsx` で `React.lazy`。全問題のデータ（約3,300問）は `data/cardDefinitions.ts`（`CARD_DEFINITIONS`）・`data/index.ts` にあり、`App.tsx`・`constants.ts`・store から静的に import しない（スピードの問題づくりは動的 import）。
 - **`public/sw.js` は `/assets/adventure/` の絵と曲だけを扱う。** プログラム本体（HTML・JS・CSS）を入れない（月曜の自動更新が届かなくなる）。
 
 ## いちばん大事な設計
