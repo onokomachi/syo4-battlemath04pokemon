@@ -1,6 +1,9 @@
 import React, { useState } from 'react';
 import type { GameState } from '../types';
 import DataBackupModal from './DataBackupModal';
+import TodayThree from './TodayThree';
+import { useForgetting } from '../services/dueState';
+import type { AppMasteryByUnit } from '../utils/shrineMastery';
 
 interface MainMenuProps {
   onSelectMode: (mode: GameState) => void;
@@ -14,6 +17,10 @@ interface MainMenuProps {
   isModeClosed?: (mode: GameState) => boolean;
   /** 閉じているモードのボタンに出す文（先生が閉じた／平日モードで授業の時間）。押すと App がわけを出す */
   modeLockLabel?: (mode: GameState) => string | null;
+  /** 名乗っているときの studentId（きょうの3つ・学級の目標・わすれかけを出す。名乗っていなければ null で何も出さない） */
+  studentId?: string | null;
+  lockedUnits?: Set<string>;
+  appMastery?: AppMasteryByUnit;
 }
 
 const PlayerStatus: React.FC<Omit<MainMenuProps, 'onSelectMode'>> = ({
@@ -51,9 +58,12 @@ const PlayerStatus: React.FC<Omit<MainMenuProps, 'onSelectMode'>> = ({
 
 const MainMenu: React.FC<MainMenuProps> = ({
   onSelectMode, playerLevel, playerExp, expForNextLevel, isModeClosed = () => false, modeLockLabel = () => null,
-  srsReviewCount, onOpenWeakness, onOpenItemShop,
+  srsReviewCount, onOpenWeakness, onOpenItemShop, studentId = null, lockedUnits, appMastery,
 }) => {
   const [showBackup, setShowBackup] = useState(false);
+  // ふくしゅうの数：名乗っている子は サーバの期限（わすれかけ・にがて）、名乗っていない子だけ 端末の SRS（services/dueState.ts）
+  const { view } = useForgetting();
+  const reviewBadge = studentId ? view.items.length : srsReviewCount;
   return (
     <div className="w-full h-full flex flex-col items-center justify-start sm:justify-center p-4 pt-20 sm:pt-4 text-white relative overflow-y-auto">
       <PlayerStatus
@@ -88,7 +98,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
         </button>
       </div>
 
-      <div className="text-center mb-8 md:mb-16 relative">
+      <div className={`text-center relative ${studentId ? 'mb-4 md:mb-6' : 'mb-8 md:mb-16'}`}>
         <div className="absolute -inset-20 bg-emerald-600/15 blur-[120px] rounded-full animate-pulse" />
         <h1 className="text-4xl sm:text-6xl md:text-7xl font-black text-hologram mb-4 tracking-[0.02em] pr-[0.1em]">
           SANMON:04
@@ -101,6 +111,11 @@ const MainMenu: React.FC<MainMenuProps> = ({
           <div className="h-[1px] w-20 bg-gradient-to-l from-transparent via-emerald-500 to-transparent" />
         </div>
       </div>
+
+      {/* きょうの 3つ と 学級の協力目標（名乗っている子だけ） */}
+      {studentId && (
+        <TodayThree studentId={studentId} lockedUnits={lockedUnits ?? new Set()} appMastery={appMastery} onGo={onSelectMode} />
+      )}
 
       <div className="w-full max-w-6xl px-4 sm:px-6 mb-4 sm:mb-6">
         <button
@@ -137,7 +152,7 @@ const MainMenu: React.FC<MainMenuProps> = ({
           { mode: 'speed_duel_setup' as GameState, label: 'スピード', desc: 'デッキ不要！早押し勝負', icon: '⚡', badge: 0 },
           { mode: 'monster_duel_setup' as GameState, label: 'モンスター対戦', desc: 'つかまえたなかまでバトル', icon: '🐾', badge: 0 },
           { mode: 'practice_mode' as GameState, label: '練習', desc: '分野別に問題を解いて実力アップ', icon: '📖', badge: 0 },
-          { mode: 'review_mode' as GameState, label: '復習', desc: '間違えた問題を最適なタイミングで', icon: '🔁', badge: srsReviewCount },
+          { mode: 'review_mode' as GameState, label: '復習', desc: '間違えた問題を最適なタイミングで', icon: '🔁', badge: reviewBadge },
           { mode: 'mock_test' as GameState, label: '本番テスト', desc: '学校のテスト形式にちょうせん', icon: '📝', badge: 0 },
           { mode: 'learning_log' as GameState, label: 'きろく', desc: 'きょうの問題・バッジ・背景', icon: '📒', badge: 0 },
         ].map((item, i) => (

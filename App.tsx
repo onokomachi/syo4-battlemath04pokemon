@@ -35,7 +35,9 @@ import {
   SPEED_DUEL_TIME_LIMIT_SEC, SPEED_DUEL_COUNTDOWN_MS, SPEED_CPU,
   speedCpuAccuracy, SPEED_DUEL_REWARDS, CLASS_DUEL_MP_PER_CORRECT,
 } from './constants/gameBalance';
-import { addIncorrectToSrs, getDueCount, isWeakSubtopic } from './services/spacedRepetitionService';
+import { addIncorrectToSrs, getDueCount } from './services/spacedRepetitionService';
+import { markStudied, isWeakNow } from './services/dueState';
+import DueBridge from './components/DueBridge';
 import { recordAttempt, getCategoryWeights } from './services/weaknessAnalysisService';
 import type { BattleType, Problem, SpeedProblem } from './types';
 import { useAdventureStore } from './store/adventureStore';
@@ -264,6 +266,8 @@ const App: React.FC = () => {
   useEffect(() => {
     const cappedShown = new Set<string>();
     setProblemLogHook((e) => {
+      // わすれかけ：答えた項目は「おもいだした」（サーバの次の日が進む。名乗っている子だけ。services/dueState.ts）
+      markStudied(e.subTopic);
       // おためし・体験：れんしゅう・ふくしゅうの答えを端末の台帳に数える（町の解放・スタミナ。サーバには送らない。学級の子は すぐ返る。services/trialLedger.ts）
       const t = recordTrialAnswer(e.mode, e.subTopic, e.correct);
       if (t?.opened.length) setPortalNotice(`${t.opened.join('・')} の 町が ひらいたよ！ その町の スタミナを 20 もらったよ（ぼうけんで つかえるよ）`);
@@ -274,7 +278,7 @@ const App: React.FC = () => {
       const def = store.save.owned.map((o) => getMonster(o.defId)).find((m) => m?.subtopic === e.subTopic);
       if (!def) return;
       // 苦手ボーナス（前に まちがえた項目の正解は 1.5倍）
-      const results = store.growBySubtopic(e.subTopic, 1, Math.round(expPerCorrect(def.difficulty) * (isWeakSubtopic(e.subTopic) ? WEAK_BONUS : 1)));
+      const results = store.growBySubtopic(e.subTopic, 1, Math.round(expPerCorrect(def.difficulty) * (isWeakNow(e.subTopic) ? WEAK_BONUS : 1)));
       const up = results.find((r) => r.leveled);
       const capped = results.find((r) => r.capped && r.source);
       if (up) setGrowthToast(`${getMonster(up.defId)?.name ?? ''} が Lv.${up.newLevel} に なった！`);
@@ -717,6 +721,9 @@ const App: React.FC = () => {
             playerExp={playerExp}
             expForNextLevel={expForNextLevel(playerLevel)}
             srsReviewCount={getDueCount()}
+            studentId={portal.student?.studentId ?? null}
+            lockedUnits={portal.lockedUnitNames}
+            appMastery={portal.appMastery}
             onOpenWeakness={() => setShowWeaknessPanel(true)}
             onOpenItemShop={() => setShowItemShop(true)}
           />
@@ -890,6 +897,8 @@ const App: React.FC = () => {
       <GravityBackground />
       <BackgroundFX background={equippedBackground} />
       <div className="relative z-10 w-full h-full">
+        {/* わすれかけ（サーバの期限。名乗っている子だけ。kit の覚え 30分・新しい通信なし） */}
+        <DueBridge studentId={portal.student?.studentId ?? null} />
         <Suspense fallback={<ScreenLoading />}>{renderContent()}</Suspense>
         {levelUpInfo && <LevelUpModal {...levelUpInfo} onClose={() => setLevelUpInfo(null)} />}
         {pendingBadge && (

@@ -12,7 +12,9 @@ import { generateSubtopicKeypadLayout } from '../utils/keypadLayoutGenerator';
 import { checkAnswer as evaluateAnswer } from '../utils/answerChecker';
 import FractionText from './FractionText';
 import { recordAttempt } from '../services/weaknessAnalysisService';
-import { addIncorrectToSrs, isWeakSubtopic } from '../services/spacedRepetitionService';
+import { addIncorrectToSrs } from '../services/spacedRepetitionService';
+import { weakKindNow } from '../services/dueState';
+import type { DueKind } from 'learning-app-kit/sync';
 import { WEAK_BONUS } from '../data/adventure/growth';
 import { recordProblemLog } from '../services/learningLogService';
 import { evaluatePracticeReward, type PracticeRewardDecision } from '../services/practiceRewardService';
@@ -65,7 +67,8 @@ const calcMpReward = (score: number, rank: string): number => {
   return Math.floor(score * multiplier);
 };
 
-const PracticeSummary: React.FC<{ stats: SessionStats, subTopic: string, elapsedTime: number, onBack: (mpReward: number) => void, weak?: boolean }> = ({ stats, subTopic, elapsedTime, onBack, weak }) => {
+const PracticeSummary: React.FC<{ stats: SessionStats, subTopic: string, elapsedTime: number, onBack: (mpReward: number) => void, weakKind?: DueKind | null }> = ({ stats, subTopic, elapsedTime, onBack, weakKind }) => {
+    const weak = !!weakKind;
     const accuracy = stats.problemCount > 0 ? (stats.correct / stats.problemCount) * 100 : 0;
 
     // ランク計算: 正答率 + 速度ボーナス
@@ -136,7 +139,8 @@ const PracticeSummary: React.FC<{ stats: SessionStats, subTopic: string, elapsed
                     <>
                       <p className="text-[10px] sm:text-xs text-amber-400 font-bold mb-0.5">獲得ポイント（{rank}ランクボーナス ×{rank === 'S' ? 3 : rank === 'A' ? 2 : rank === 'B' ? 1.5 : 1}）</p>
                       <p className="text-2xl sm:text-3xl text-amber-400 font-bold font-mono">+{rewardDecision.award} <span className="text-sm text-amber-600">MP</span></p>
-                      {weak && <p className="text-xs text-amber-300 font-bold mt-1">💪 苦手ボーナス ×{WEAK_BONUS}（前に まちがえた項目に もういちど ちょうせんした！）</p>}
+                      {weakKind === 'forgetting' && <p className="text-xs text-amber-300 font-bold mt-1">🍂 わすれかけボーナス ×{WEAK_BONUS}（わすれかけた 項目を おもいだした！）</p>}
+                      {weakKind === 'weak' && <p className="text-xs text-amber-300 font-bold mt-1">💪 苦手ボーナス ×{WEAK_BONUS}（前に まちがえた項目に もういちど ちょうせんした！）</p>}
                     </>
                   ) : (
                     <>
@@ -160,7 +164,7 @@ const PracticeSummary: React.FC<{ stats: SessionStats, subTopic: string, elapsed
 
 const ProblemScreen: React.FC<ProblemScreenProps> = ({ category, subTopic, onBack, onHome, problemsOverride, onProblemResult }) => {
   // 苦手ボーナス：この れんしゅうを はじめたとき、前に まちがえた項目だったか（とちゅうの まちがいでは ふえない）
-  const weakAtStart = useRef(isWeakSubtopic(subTopic));
+  const weakAtStart = useRef(weakKindNow(subTopic, true));
   const [problems, setProblems] = useState<Problem[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [userAnswer, setUserAnswer] = useState('');
@@ -445,7 +449,7 @@ const ProblemScreen: React.FC<ProblemScreenProps> = ({ category, subTopic, onBac
             <PracticeSummary
               stats={sessionStats}
               subTopic={subTopic}
-              weak={weakAtStart.current}
+              weakKind={weakAtStart.current}
               elapsedTime={sessionElapsedSec}
               onBack={(mpReward: number) => {
                 // MP報酬をセッションスコアに上書きして返す

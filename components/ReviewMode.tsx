@@ -8,6 +8,9 @@ import { shuffleDeck } from '../utils/shuffle';
 import { useAdventureStore } from '../store/adventureStore';
 import { notifyRewards } from '../services/rewardToast';
 import ProblemScreen from './ProblemScreen';
+import { ForgettingChip } from 'learning-app-kit/react';
+import { useForgetting } from '../services/dueState';
+import { unitOfSubtopic } from '../utils/subtopicUnit';
 
 interface ReviewModeProps {
   /** セッションで獲得したMPを渡して終了する */
@@ -31,6 +34,10 @@ interface ReviewEntry {
  */
 const ReviewMode: React.FC<ReviewModeProps> = ({ onExit }) => {
   const [inSession, setInSession] = useState(false);
+  // 名乗っている子は サーバの期限（わすれかけ・にがて。kit）で ふくしゅうする。端末の SRS は 名乗っていない子だけ（2026-12-14）
+  const { view, named } = useForgetting();
+  const [picked, setPicked] = useState<{ category: string; subTopic: string } | null>(null);
+  const [earned, setEarned] = useState(0);
 
   // マウント時点の期日到来アイテムを問題に解決（参照を安定させ ProblemScreen の再読込を防ぐ）
   const entries = useMemo<ReviewEntry[]>(() => {
@@ -64,6 +71,68 @@ const ReviewMode: React.FC<ReviewModeProps> = ({ onExit }) => {
     // まちがえた問題を直せたら、ヒントのしおり・ふくしゅうのおまもり・ガチャコイン（gacha.ts の LEARNING_REWARDS）
     notifyRewards(useAdventureStore.getState().rewardForCorrect('review', entry?.srsItem.category ?? String((problem as any).category ?? '')));
   };
+
+  if (named) {
+    if (picked) {
+      return (
+        <ProblemScreen
+          category={picked.category}
+          subTopic={picked.subTopic}
+          onProblemResult={(_problem, correct) => {
+            // 思い出せたら、ヒントのしおり・ふくしゅうのおまもり・ガチャコイン（これまでの ふくしゅうと同じ）
+            if (correct) notifyRewards(useAdventureStore.getState().rewardForCorrect('review', picked.subTopic));
+          }}
+          onBack={(stats: SessionStats) => { setEarned((n) => n + stats.totalScore); setPicked(null); }}
+          onHome={() => onExit(earned)}
+        />
+      );
+    }
+    const list = [...view.forgetting, ...view.weak];
+    return (
+      <div className="h-full w-full flex items-center justify-center p-4">
+        <div className="max-w-lg w-full bg-slate-900/80 border border-emerald-800/40 rounded-2xl p-6 sm:p-8 text-center" data-review-named>
+          <h1 className="text-2xl sm:text-3xl font-bold text-white mb-1">🔁 復習モード</h1>
+          <p className="text-xs text-emerald-300/60 mb-6">
+            🍂 わすれかけた 項目を おもいだすと、記憶が 長持ちします（間隔反復学習）
+          </p>
+          {list.length === 0 ? (
+            <div className="py-6">
+              <p className="text-4xl mb-3">🎉</p>
+              <p className="text-white font-bold mb-1">きょうの わすれかけは ないよ</p>
+              <p className="text-xs text-gray-400">解いた項目は、すこし たつと ここに もどってくるよ。</p>
+            </div>
+          ) : (
+            <div className="text-left bg-black/30 rounded-xl p-3 mb-4 max-h-80 overflow-y-auto" data-review-list>
+              <ul className="space-y-2">
+                {list.map((d) => {
+                  const unit = unitOfSubtopic(d.skill_id);
+                  return (
+                    <li key={d.skill_id} className="flex items-center justify-between gap-2">
+                      <span className="min-w-0">
+                        <span className="block text-sm font-bold text-white truncate">{d.skill_id}</span>
+                        <span className="block text-xs text-gray-400 truncate">{unit ?? ''}</span>
+                        <ForgettingChip kind={d.kind} />
+                      </span>
+                      <button
+                        disabled={!unit}
+                        onClick={() => unit && setPicked({ category: unit, subTopic: d.skill_id })}
+                        className="btn-tactical shrink-0 px-4 min-h-[44px] rounded-lg text-sm font-bold"
+                      >
+                        おもいだす
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
+          <button onClick={() => onExit(earned)} className="text-sm text-gray-400 hover:text-white transition-colors mt-2 min-h-[44px]">
+            メニューに戻る
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   if (inSession && problems.length > 0) {
     return (
