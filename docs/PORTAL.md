@@ -91,3 +91,9 @@ node scripts/load-test.mjs --n 70 --minutes 8 --confirm-prod ...                
 - 毎分の表は「通信・成功・失敗（504・5xx・時間切れ・他）・p50/p95/max」。サーバが 4xx で ことわったもの（スタミナ不足・へやが しまった）は 失敗に数えない。時間切れは 15秒。`--out DIR` に JSON。
 - **流したあとは `scripts/load-test-cleanup.sql`**（`device_key` が `loadtest-` ではじまる記録・`lt-battle-` のスタミナ・デモの学級の対戦の部屋とセーブだけ消す。本物の学級には さわらない）。
 - 子どもの動きの数（バトル 12〜25秒に1問・対戦 5〜8ターン・画面にもどる 約100秒に1回・クラス対戦の割合 `--duel-share`）は 2026-12-10 の通信（1人 毎分 約11回。関数の内訳は docs 下の表）に ちかづけた 見積もり。実際の授業と ずれたら `--duel-share`・`--visit-sec` で 合わせる。
+
+## わすれかけ・きょうの 3つ・学級の 協力目標（2026-12-14）
+- 読むのは kit 0.47.0 の `useDueSkills`（サーバの `my_skill_state`。30分は 通信しない）と `useClassWeekGoal`（`my_class_week_goal`。10分）だけ。**読む所は `components/DueBridge.tsx` の 1か所**（`services/dueState.ts` に置き、画面は `useForgetting` で 見る）。送る ものは ふえない・固定の `setInterval` を 足さない。
+- **名乗っている子は サーバの 期限（app_id `sanmon` の 項目）を 使い、端末の SRS（`spacedRepetitionService`）は 名乗っていない子と 読めない（覚えも 無い）ときだけ**（`weakKindNow`・苦手ボーナス `WEAK_BONUS`）。名乗っていない・体験・デモは 通信 0件・何も 出さない。
+- きょう 答えた 項目は「おもいだした」として その日は 消す（`sanmon_due_cleared_v1_<studentId>`。日本時間の 日付ごと）。
+- 見せる 所：メインメニューの「きょうの 3つ」（`TodayThree.tsx`。①わすれかけ ②つぎの ジム ③今週の 50問）と 学級の 目標（合計と 人数だけ・個人の 数・順位は 出さない）、復習の バッジ、図鑑の 🍂、町の 札、祠の ことば。

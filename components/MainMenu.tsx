@@ -64,8 +64,9 @@ const MainMenu: React.FC<MainMenuProps> = ({
   // ふくしゅうの数：名乗っている子は サーバの期限（わすれかけ・にがて）、名乗っていない子だけ 端末の SRS（services/dueState.ts）
   const { view } = useForgetting();
   const reviewBadge = studentId ? view.items.length : srsReviewCount;
+  // 名乗っている子は「きょうの 3つ」で中身が高くなるので、上から並べて レベル・右上のボタンと かさねない
   return (
-    <div className="w-full h-full flex flex-col items-center justify-start sm:justify-center p-4 pt-20 sm:pt-4 text-white relative overflow-y-auto">
+    <div className={`w-full h-full flex flex-col items-center p-4 text-white relative overflow-y-auto ${studentId ? 'justify-start pt-60' : 'justify-start sm:justify-center pt-20 sm:pt-4'}`}>
       <PlayerStatus
         playerLevel={playerLevel}
         playerExp={playerExp}
