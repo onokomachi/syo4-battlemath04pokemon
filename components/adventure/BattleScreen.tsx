@@ -15,7 +15,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Problem, ProblemViewRef } from '../../types';
 import type { BattleSetup, BattleResultSummary, MonsterDef } from '../../data/adventure/adventureTypes';
 import { battleProblems } from '../../data';
-import { getMonster, getMonsterSprite, statsAtLevel } from '../../data/adventure/monsters';
+import { getMonster, getMonsterSprite, statsAtLevel, MONSTERS_BY_UNIT } from '../../data/adventure/monsters';
 import { WEAK_BONUS, expPerCorrect } from '../../data/adventure/growth';
 import { ELEMENTS, getTypeMatchupLabel, getTypeMultiplier } from '../../data/adventure/elements';
 import { ABILITIES, ITEMS } from '../../data/adventure/adventureTypes';
@@ -41,6 +41,11 @@ import { TIME_LIMIT_MIN_BADGES, TIME_ATTACK_EVERY_SEC, TIME_ATTACK_RATIO, timeLi
 import { abilityAtkMult, powerValue, powerLabel, powerEffect, type PowerId } from '../../data/adventure/abilities';
 import { HELL_TIME_MULT, HELL_CLOCK_DIV, HELL_CLOCK_RATIO, HELL_MISS_MULT, HELL_MISS_MIN_RATIO, HELL_MIN_HITS, weakSubtopics } from '../../data/adventure/legendHell';
 import { getAllMastery } from '../../services/learningLogService';
+import {
+  GOD_TIME_MULT, GOD_CLOCK_DIV, GOD_STAGES, GOD_APPS, godStageOf, godMaxHp, godAtk, godClockDamage, godMissDamage,
+  godUnitAccuracy, makeGodDeck,
+} from '../../data/adventure/legendGod';
+import { prefetchAppRounds } from '../../services/appRounds';
 
 type Phase =
   | 'intro'        // 登場のセリフ
@@ -136,18 +141,34 @@ const BattleScreen: React.FC<Props> = ({ setup, onFinish }) => {
   const oppDef: MonsterDef | undefined = getMonster(opponents[oppIndex]?.defId ?? '');
   const oppLevel = opponents[oppIndex]?.level ?? 5;
   /** 伝説 HELL（祠の伝説・伝説と幻を5体 なかまにしたあと。きまりは data/adventure/legendHell.ts） */
-  const hell = !!setup.hell;
+  /** ナンバリオン GOD（祠の ナンバリオン。HELL の さらに上。きまりは data/adventure/legendGod.ts）。GOD の とき HELL は 使わない（かさねない） */
+  const god = !!setup.god;
+  const hell = !!setup.hell && !god;
+  /** ヒント・しおり・どうぐ・おまもり・もう一度なし（HELL と GOD） */
+  const strict = hell || god;
   const baseOppStats = oppDef ? statsAtLevel(oppDef, oppLevel) : { maxHp: 30, atk: 8 };
-  // HELL の伝説は、手持ちで いちばん強い子でも 少なくとも HELL_MIN_HITS 問 正解しないと たおれない HP にする
+  // HELL・GOD の伝説は、手持ちで いちばん強い子でも 少なくとも 16問・30問 正解しないと たおれない HP にする
   const oppStats = useMemo(() => {
-    if (!hell || !oppDef) return baseOppStats;
-    const tough = 1 - Math.min(0.25, (oppDef.difficulty - 1) * 0.05);
+    if (!strict || !oppDef) return baseOppStats;
     const best = Math.max(8, ...getPartyMonsters(save).map(p =>
       statsAtLevel(p.def, p.owned.level).atk * abilityAtkMult(p.owned) * getTypeMultiplier(p.def.type, oppDef.type)));
+    if (god) return { maxHp: godMaxHp(baseOppStats.maxHp, best, oppDef.difficulty), atk: godAtk(baseOppStats.atk) };
+    const tough = 1 - Math.min(0.25, (oppDef.difficulty - 1) * 0.05);
     return { ...baseOppStats, maxHp: Math.max(baseOppStats.maxHp, Math.round(best * 1.35 * tough * HELL_MIN_HITS)) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hell, oppDef, oppLevel]);
+  }, [strict, god, oppDef, oppLevel]);
   const [oppHp, setOppHp] = useState(oppStats.maxHp);
+  /** GOD の いまの変身の段（0・1・2）。HP が へるごとに 上がる（下がらない） */
+  const [godStage, setGodStage] = useState<0 | 1 | 2>(0);
+  const godStageRef = useRef<0 | 1 | 2>(0);
+  /** GOD：単元ごとの 正答率（苦手な単元を 少し多めに 出す）。バトルの はじめに 1回 */
+  const godAcc = useMemo(
+    () => (god ? godUnitAccuracy(u => (MONSTERS_BY_UNIT[u] ?? []).map(m => m.subtopic), getAllMastery()) : {}),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [god],
+  );
+  // GOD は 15の 単元アプリの 画面を 使う。読みこみ待ちで 時計が すすまないよう、はじまる前に 先読みする
+  useEffect(() => { if (god) prefetchAppRounds(GOD_APPS); }, [god]);
   // 一度でも捕まえたことがあるモンスターかどうか(再会したときに一目でわかるように)
   const oppCaught = oppDef ? save.dexCaught.includes(oppDef.id) : false;
 
@@ -215,8 +236,11 @@ const BattleScreen: React.FC<Props> = ({ setup, onFinish }) => {
     if (!(import.meta as any).env?.DEV) return;
     (window as any).__advForceMyHp = (v: number) => setHp(() => v);
     (window as any).__advForceDown = () => handleActiveDown();
+    // ガイド付き（単元アプリの）問題に 正解／まちがいを 返す（自動テスト用。開発ビルドだけ）
+    (window as any).__advAnswer = (correct: boolean) => handleGuidedComplete(correct);
+    (window as any).__advProceed = () => proceed();
     (window as any).__advBattleState = () => ({
-      hps, activeIdx, aliveCount, phase, oppHp, oppMaxHp: oppStats.maxHp, hell,
+      hps, activeIdx, aliveCount, phase, oppHp, oppMaxHp: oppStats.maxHp, hell, god, godStage,
       activeName: active ? nameOf(active) : null,
       partyNames: party.map(p => nameOf(p)),
       // 自動テストで正解を入れるため（開発ビルドだけ）
@@ -289,7 +313,8 @@ const BattleScreen: React.FC<Props> = ({ setup, onFinish }) => {
     // (「たたかう」を押しても「問題文の解析に失敗しました」になっていた実際のバグ)。
     // oppDef.subtopic が空でないときだけそちらを優先する。
     const st = oppDef?.subtopic ? [oppDef.subtopic] : subtopics;
-    setProblems(pickProblems(st.length ? st : subtopics, setup.questionsPerOpponent + 3));
+    // GOD：1だんめ（数と計算）の 単元を ひとまわり ずつ（アプリの いちばん上のレベル と エラーハンター）
+    setProblems(god ? makeGodDeck(0, godAcc) : pickProblems(st.length ? st : subtopics, setup.questionsPerOpponent + 3));
     setQIndex(0);
     setOppHp(oppStats.maxHp);
     if (oppDef) store.seeMonster(oppDef.id);
@@ -311,6 +336,8 @@ const BattleScreen: React.FC<Props> = ({ setup, onFinish }) => {
       setMessage([`やせいの ${name} が とびだしてきた！`]);
     } else if (setup.trainerLines?.length) {
       setMessage([...setup.trainerLines, `${setup.trainerName} は ${name} をくりだした！`]);
+    } else if (god) {
+      setMessage(GOD_STAGES[0].lines);
     } else if (hell) {
       setMessage([
         `🔥 HELL ―― ${name} が 本気を だした！`,
@@ -385,6 +412,11 @@ const BattleScreen: React.FC<Props> = ({ setup, onFinish }) => {
   const keepsGoing = setup.kind !== 'wild' && setup.kind !== 'legend-wild';
   /** いまの相手と同じ分野の問題を 足す（使いきったとき） */
   const addMoreProblems = () => {
+    if (god) {
+      // GOD：いまの変身の段の 単元を また ひとまわり
+      setProblems((prev) => [...prev, ...makeGodDeck(godStageRef.current, godAcc, 2)]);
+      return;
+    }
     const st = oppDef?.subtopic ? [oppDef.subtopic] : subtopics;
     const more = pickProblems(st.length ? st : subtopics, setup.questionsPerOpponent + 3);
     setProblems((prev) => [...prev, ...more]);
@@ -413,13 +445,15 @@ const BattleScreen: React.FC<Props> = ({ setup, onFinish }) => {
       usedAbility.current.guard = true;
       return 0;
     }
-    if (charmOk && !hell && !usedCharm.current && store.useItem('charm')) {
+    if (charmOk && !strict && !usedCharm.current && store.useItem('charm')) {
       usedCharm.current = true;
       charmFired.current = true;
       return 0;
     }
     // アビリティ「まもりのこころ」：まちがえたときの ダメージ 2わり へる
     const base = oppStats.atk * 0.8 * (1 - (pv('shield') ?? 0));
+    // GOD は もっと重い（段ごとに 大きくなる。data/adventure/legendGod.ts）
+    if (god) return godMissDamage(oppStats.atk, 1 - (pv('shield') ?? 0), activeMaxHp, godStageRef.current);
     // HELL は まちがいが重い（1.5倍。いま出ている子の 最大HPの 35％ より 小さくはしない）
     if (hell) return Math.max(3, Math.round(Math.max(base * HELL_MISS_MULT, activeMaxHp * HELL_MISS_MIN_RATIO)));
     return Math.max(3, Math.round(base));
@@ -578,7 +612,27 @@ const BattleScreen: React.FC<Props> = ({ setup, onFinish }) => {
     }
     if (oppHp <= 0) { handleFaint(); return; }
 
-    if (!wasCorrect && !isRetry && !hell) {
+    // GOD：HP が へったら 変身（つぎの問題から 新しい段の 単元。見た目も かわる）
+    if (god) {
+      const ns = godStageOf(oppHp / oppStats.maxHp);
+      if (ns > godStageRef.current) {
+        godStageRef.current = ns;
+        setGodStage(ns);
+        setIsRetry(false);
+        setShowAnswer(false);
+        setUserAnswer('');
+        setHintPenalty(false);
+        const next = qIndex + 1;
+        setProblems(prev => [...prev.slice(0, next), ...makeGodDeck(ns, godAcc, 3)]);
+        setQIndex(next);
+        setMessage(GOD_STAGES[ns].lines);
+        playLevelUpSfx();
+        setPhase('faint');
+        return;
+      }
+    }
+
+    if (!wasCorrect && !isRetry && !strict) {
       // ヒントを見せて、もう一度おなじ問題に挑戦（HELL は もう一度なし。答えを見て 次へ）
       setIsRetry(true);
       setShowAnswer(false);
@@ -891,7 +945,7 @@ const BattleScreen: React.FC<Props> = ({ setup, onFinish }) => {
   const attackRatio = TIME_ATTACK_RATIO * (legendFight ? 2 : 1);
   // アビリティ：おちつき（+びょう）・ときのまもり（ばい）。Lv で数が変わる
   const limitSec = Math.round(
-    (timeLimitSec(problem?.subTopic, problem?.data) + (pv('patient') ?? 0)) * (pv('timeguard') ?? 1) * (hell ? HELL_TIME_MULT : 1),
+    (timeLimitSec(problem?.subTopic, problem?.data) + (pv('patient') ?? 0)) * (pv('timeguard') ?? 1) * (god ? GOD_TIME_MULT : hell ? HELL_TIME_MULT : 1),
   );
   const timerRunning = timeLimitOn && phase === 'question' && !showAnswer && !confirmingGiveUp && !!problem;
   const elapsedMs = useRef(0);
@@ -916,10 +970,11 @@ const BattleScreen: React.FC<Props> = ({ setup, onFinish }) => {
       setElapsedView(elapsedMs.current);
       const over = elapsedMs.current / 1000 - limitSec;
       // HELL：正解していても、制限時間の 3分の1 ごとに こうげきしてくる（時間を超えたあとは ふつうの こうげき）
-      const clockStep = limitSec / HELL_CLOCK_DIV;
-      if (hell && over < 0 && elapsedMs.current / 1000 >= (clockHits.current + 1) * clockStep) {
+      const clockStep = limitSec / (god ? GOD_CLOCK_DIV : HELL_CLOCK_DIV);
+      if (strict && over < 0 && elapsedMs.current / 1000 >= (clockHits.current + 1) * clockStep) {
         clockHits.current += 1;
-        const dmg = Math.max(1, Math.round(activeMaxHp * HELL_CLOCK_RATIO));
+        // GOD は 変身の段ごとに 強くなる
+        const dmg = god ? godClockDamage(activeMaxHp, godStageRef.current) : Math.max(1, Math.round(activeMaxHp * HELL_CLOCK_RATIO));
         hurt(dmg);
         playHitSfx();
         setFlash('hurt');
@@ -939,7 +994,7 @@ const BattleScreen: React.FC<Props> = ({ setup, onFinish }) => {
     }, 250);
     return () => window.clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [timerRunning, limitSec, activeIdx, activeMaxHp, attackRatio, hell]);
+  }, [timerRunning, limitSec, activeIdx, activeMaxHp, attackRatio, strict, god]);
   // 時間の こうげきで たおれたら、ふつうと同じく 次の子に交代（ぜんぶ たおれたら負け）
   useEffect(() => {
     if (phase === 'question' && !showAnswer && hp <= 0) handleActiveDown();
@@ -1009,7 +1064,7 @@ const BattleScreen: React.FC<Props> = ({ setup, onFinish }) => {
     <div
       className="relative w-full h-full overflow-hidden"
       style={{
-        background: `radial-gradient(circle at 50% 30%, ${accent}33, transparent 60%),
+        background: `radial-gradient(circle at 50% 30%, ${god ? GOD_STAGES[godStage].color : accent}33, transparent 60%),
                      linear-gradient(180deg, #dff1ff 0%, #eafbe9 60%, #cfe9c8 100%)`,
       }}
     >
@@ -1028,9 +1083,17 @@ const BattleScreen: React.FC<Props> = ({ setup, onFinish }) => {
         className={`absolute transition-transform ${shakeOpp ? 'animate-bounce' : ''} ${
           isLegendBattle ? 'right-[6%] top-[4%] w-[62%] max-w-[520px]' : 'right-[10%] top-[12%] w-[34%] max-w-[280px]'
         }`}
-        style={{ filter: flash === 'hit' ? 'brightness(2.2)' : 'none' }}
+        style={{ filter: flash === 'hit' ? 'brightness(2.2)' : god ? GOD_STAGES[godStage].filter : 'none' }}
       >
         <div className="relative">
+          {/* GOD：変身の段ごとの 光の輪（絵は 上書きしない。CSS だけ） */}
+          {god && (
+            <div
+              data-testid="god-aura"
+              className="pointer-events-none absolute inset-[-8%] rounded-full opacity-60 animate-pulse"
+              style={{ background: `radial-gradient(circle, ${GOD_STAGES[godStage].color}88 0%, ${GOD_STAGES[godStage].color}22 55%, transparent 72%)` }}
+            />
+          )}
           <img
             src={oppSprite}
             alt={oppDef?.name}
@@ -1068,7 +1131,9 @@ const BattleScreen: React.FC<Props> = ({ setup, onFinish }) => {
             {lead.owned.shiny && (
               <span className="ml-1 inline-block px-2 py-0.5 rounded-full bg-yellow-200/95 text-[10px] font-black text-yellow-800 shadow">✦ ひかりのこ</span>
             )}
-            {lead.owned.hell && (
+            {lead.owned.god ? (
+              <span className="ml-1 inline-block px-2 py-0.5 rounded-full bg-gradient-to-r from-amber-400 via-fuchsia-500 to-sky-500 text-[10px] font-black text-white shadow">✦ GOD</span>
+            ) : lead.owned.hell && (
               <span className="ml-1 inline-block px-2 py-0.5 rounded-full bg-red-600/95 text-[10px] font-black text-white shadow">🔥 HELL</span>
             )}
             {(lead.owned.powers ?? []).map(p => (
@@ -1100,6 +1165,15 @@ const BattleScreen: React.FC<Props> = ({ setup, onFinish }) => {
       )}
       {flash === 'hurt' && (
         <div className="absolute inset-0 bg-rose-500/25 pointer-events-none" />
+      )}
+      {god && (
+        <div
+          data-testid="god-badge"
+          className="pointer-events-none absolute left-1/2 top-14 z-[30] -translate-x-1/2 whitespace-nowrap rounded-full border-2 border-white px-4 py-1 text-xs font-black text-white shadow-lg sm:text-sm"
+          style={{ background: GOD_STAGES[godStage].color }}
+        >
+          {GOD_STAGES[godStage].badge} ―― {GOD_STAGES[godStage].name}
+        </div>
       )}
     </div>
   );
@@ -1201,12 +1275,12 @@ const BattleScreen: React.FC<Props> = ({ setup, onFinish }) => {
       </button>
       <button
         onClick={() => setBag('tool')}
-        disabled={toolCount <= 0 || hell}
+        disabled={toolCount <= 0 || strict}
         className="rounded-2xl bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-300 disabled:text-slate-500 active:scale-95 transition text-white font-black text-xl sm:text-2xl py-4 shadow-lg border-4 border-white/70"
       >
         🧃 どうぐ
         <span className="block text-xs font-bold opacity-90 mt-1">
-          {hell ? '🔥 HELL では つかえない' : toolCount > 0 ? `${toolCount}こ もっている` : 'どうぐが ない'}
+          {god ? '✦ GOD では つかえない' : hell ? '🔥 HELL では つかえない' : toolCount > 0 ? `${toolCount}こ もっている` : 'どうぐが ない'}
         </span>
       </button>
       <button
@@ -1248,6 +1322,11 @@ const BattleScreen: React.FC<Props> = ({ setup, onFinish }) => {
         <div className="min-w-0 flex-1">
           <p className="text-white font-black text-sm sm:text-base truncate flex items-center gap-1.5">
             <span className="truncate">{oppDef?.name} が もんだいを だしてきた！</span>
+            {god && (
+              <span className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-black leading-none text-white" style={{ background: GOD_STAGES[godStage].color }}>
+                {GOD_STAGES[godStage].badge}
+              </span>
+            )}
             {oppCaught && (
               <span
                 title="すでに つかまえた モンスター"
@@ -1282,7 +1361,7 @@ const BattleScreen: React.FC<Props> = ({ setup, onFinish }) => {
           <div className="flex items-center justify-between text-[11px] sm:text-xs font-black">
             <span className={remainSec > 0 ? 'text-white/80' : 'text-rose-300'}>
               {remainSec > 0
-                ? `${hell ? '🔥 HELL ' : ''}⏱ のこり ${Math.ceil(remainSec)}びょう`
+                ? `${god ? `${GOD_STAGES[godStage].badge} ` : hell ? '🔥 HELL ' : ''}⏱ のこり ${Math.ceil(remainSec)}びょう`
                 : `⏱ じかんぎれ！ ${oppDef?.name ?? 'あいて'}が ${TIME_ATTACK_EVERY_SEC}びょうごとに こうげきしてくる`}
             </span>
             <span className="text-white/50">せいげん {limitSec}びょう</span>
@@ -1358,7 +1437,7 @@ const BattleScreen: React.FC<Props> = ({ setup, onFinish }) => {
 
       {/* 下: 決定ボタン */}
       <div className="shrink-0 p-2 sm:p-3 bg-slate-800/90 border-t-2 border-white/10 flex items-center gap-2">
-        {hint && !hell && (
+        {hint && !strict && (
           <button
             onClick={openHintVoluntarily}
             title={
@@ -1373,7 +1452,7 @@ const BattleScreen: React.FC<Props> = ({ setup, onFinish }) => {
             💡 ヒント{hintPenalty ? '(使用ずみ)' : ''}
           </button>
         )}
-        {hint && !hell && hintWouldPenalize && (save.items.hintbook ?? 0) > 0 && (
+        {hint && !strict && hintWouldPenalize && (save.items.hintbook ?? 0) > 0 && (
           <button
             onClick={openHintWithBook}
             title="ヒントのしおりを 1まい つかうと、こうげきが よわくならないよ"
@@ -1421,7 +1500,7 @@ const BattleScreen: React.FC<Props> = ({ setup, onFinish }) => {
         <p className="mt-1 text-base sm:text-lg font-bold text-slate-700 text-center">
           {wasCorrect
             ? `${oppDef?.name} に こうげきが ヒット！`
-            : isRetry || hell
+            : isRetry || strict
               ? 'つぎの もんだいへ いこう。'
               : 'かいせつを 見て、もういちど やってみよう！'}
         </p>
@@ -1458,7 +1537,7 @@ const BattleScreen: React.FC<Props> = ({ setup, onFinish }) => {
           />
         </div>
 
-        {!wasCorrect && (isRetry || hell) && (
+        {!wasCorrect && (isRetry || strict) && (
           <p className="mt-3 text-sm font-bold text-slate-500 text-center">
             この もんだいは「ふくしゅうモード」に 入れておいたよ。
           </p>
@@ -1467,7 +1546,7 @@ const BattleScreen: React.FC<Props> = ({ setup, onFinish }) => {
           onClick={proceed}
           className="mt-5 w-full py-4 rounded-2xl bg-slate-800 text-white font-black text-xl sm:text-2xl shadow active:scale-95"
         >
-          {wasCorrect || isRetry || hell ? 'つぎへ ▶' : 'もういちど やってみる ▶'}
+          {wasCorrect || isRetry || strict ? 'つぎへ ▶' : 'もういちど やってみる ▶'}
         </button>
       </div>
     </div>

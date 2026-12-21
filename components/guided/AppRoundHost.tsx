@@ -31,7 +31,12 @@ const AppRoundHost: React.FC<{ data: GuidedAppRoundData; onComplete: (isCorrect:
   const def = rounds?.[data.round];
   // レベルは問題ごとに1つだけ選ぶ（マウントのたびに新しい問題になる。再描画では変えない）
   const levelRef = useRef('');
-  if (def && !levelRef.current) levelRef.current = def.levels[Math.floor(Math.random() * def.levels.length)];
+  // data.level が あれば それだけを出す（ナンバリオン GOD の「いちばん上のレベル」。ラウンドに無い名前は 無視してふつうに選ぶ）
+  if (def && !levelRef.current) {
+    levelRef.current = data.level && def.levels.includes(data.level)
+      ? data.level
+      : def.levels[Math.floor(Math.random() * def.levels.length)];
+  }
 
   if (!rounds && !missing) return <div className="text-center text-sm text-emerald-300 p-6">よみこみ中…</div>;
   if (!def) return <div className="text-emerald-400 text-sm font-bold p-4 text-center">まだ ない もんだいです（{data.app}/{data.round}）</div>;

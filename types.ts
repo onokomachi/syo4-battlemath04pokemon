@@ -152,6 +152,8 @@ export interface GuidedAppRoundData {
     app: string;
     /** そのアプリの中の解答画面（apps/registry.ts のキー） */
     round: string;
+    /** 出すレベルを ひとつに きめる（アプリの skill_id。ラウンドの levels の中だけ。ナンバリオン GOD が「いちばん上のレベル」だけを出すのに使う。省略＝ラウンドの中から1つ選ぶ） */
+    level?: string;
     /** カード一覧・記録の見出し */
     question: string;
 }

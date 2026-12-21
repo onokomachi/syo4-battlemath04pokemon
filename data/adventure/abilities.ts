@@ -12,6 +12,7 @@
  * - セーブには 種類と Lv（数十文字）だけを足す。通信・サーバの負担は ほぼ増えない。
  */
 import { HELL_MARK_MULT } from './legendHell';
+import { GOD_MARK_MULT } from './godMark';
 export type PowerId =
   | 'gutsy' | 'sturdy' | 'patient'
   | 'keeneye' | 'tenacity' | 'shield'
@@ -78,7 +79,9 @@ export function rollPowers(rand: () => number = Math.random): { powers: OwnedPow
   return { powers, shiny: rand() < SHINY_RATE };
 }
 
-type HasPowers = { powers?: OwnedPower[] | null; hell?: boolean } | null | undefined;
+type HasPowers = { powers?: OwnedPower[] | null; hell?: boolean; god?: boolean } | null | undefined;
+/** 🔥HELL・✦GOD の しるしの ばいりつ（GOD が あれば GOD だけ。かさねない） */
+const markMult = (o: HasPowers): number => (o?.god ? GOD_MARK_MULT : o?.hell ? HELL_MARK_MULT : 1);
 /** その子が もつ その アビリティの Lv（なければ 0） */
 export const powerLv = (o: HasPowers, id: PowerId): number => o?.powers?.find(p => p.id === id)?.lv ?? 0;
 /** その子の その アビリティの 効き目の数（なければ null） */
@@ -91,9 +94,9 @@ export const powerLabel = (p: OwnedPower): string => `${ABILITIES[p.id].icon} ${
 export const powerEffect = (p: OwnedPower): string => ABILITIES[p.id].text(ABILITIES[p.id].values[p.lv - 1]);
 
 /** さいだいHPの ばいりつ */
-export const abilityHpMult = (o: HasPowers): number => (1 + (powerValue(o, 'sturdy') ?? 0)) * (o?.hell ? HELL_MARK_MULT : 1);
+export const abilityHpMult = (o: HasPowers): number => (1 + (powerValue(o, 'sturdy') ?? 0)) * markMult(o);
 /** こうげきの ばいりつ */
-export const abilityAtkMult = (o: HasPowers): number => (1 + (powerValue(o, 'gutsy') ?? 0)) * (o?.hell ? HELL_MARK_MULT : 1);
+export const abilityAtkMult = (o: HasPowers): number => (1 + (powerValue(o, 'gutsy') ?? 0)) * markMult(o);
 /** けいけんちの ばいりつ */
 export const abilityExpMult = (o: HasPowers): number => 1 + (powerValue(o, 'scholar') ?? 0);
 

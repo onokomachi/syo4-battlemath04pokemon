@@ -22,7 +22,8 @@ export type RankStatKey =
   | 'correct'       // ぼうけんで正解した問題数(学習記録から)
   | 'maxLevel'      // 手持ちの最高レベル
   | 'towns'         // 訪れた町の数
-  | 'league';       // リーグの進行度(0〜5)
+  | 'league'        // リーグの進行度(0〜5)
+  | 'god';          // ✦GOD の しるしを もつ なかまの数（ナンバリオン GOD に勝つと 1）
 
 export interface AdventureTitleDef {
   id: string;
@@ -76,6 +77,8 @@ export const ADVENTURE_TITLES: AdventureTitleDef[] = [
   // --- リーグ ---
   { id: 'adv_elite1', name: '四天王への挑戦者', description: '四天王に 1人 かった', icon: '⚡', stat: 'league', value: 1, rarity: 'rare' },
   { id: 'adv_elite4', name: '四天王 突破', description: '四天王 4人 すべてに かった', icon: '🔥', stat: 'league', value: 4, rarity: 'legendary' },
+  // --- ナンバリオン GOD ---
+  { id: 'adv_god', name: 'ナンバーランドの神', description: 'ナンバリオン GOD に かった', icon: '✦', stat: 'god', value: 1, rarity: 'legendary' },
   { id: 'adv_champion', name: 'ナンバーランド チャンピオン', description: 'チャンピオンに かった', icon: '👑', stat: 'league', value: 5, rarity: 'legendary' },
 ];
 

@@ -102,6 +102,8 @@ export interface OwnedMonster {
   shiny?: boolean;
   /** 伝説 HELL に勝って なかまにした子（🔥HELL のしるし。さいだいHP・こうげき 1.1倍。data/adventure/legendHell.ts） */
   hell?: boolean;
+  /** ナンバリオン GOD に勝った子（✦GOD のしるし。さいだいHP・こうげき 1.2倍。HELL の 1.1倍とは かさねない。data/adventure/legendGod.ts） */
+  god?: boolean;
   powerVer?: number;
   /** 前のしくみ（2026-11-12 の数時間だけ）。読みこむと消す */
   power?: string | null;
@@ -262,6 +264,8 @@ export interface BattleSetup {
   legendId?: string;
   /** 伝説 HELL（祠の伝説で、伝説・幻を5体 なかまにしたあと。data/adventure/legendHell.ts） */
   hell?: boolean;
+  /** ナンバリオン GOD（祠で あらわれる ナンバリオンは いつも GOD。HELL より上。data/adventure/legendGod.ts） */
+  god?: boolean;
   /** kind:'team' のとき、クリア扱いにする章ID */
   teamChapterId?: string;
   /** kind:'ambush' のとき、奪還戦(下っ端のかくれ家)かどうか。false/省略なら日常の待ち伏せ */
