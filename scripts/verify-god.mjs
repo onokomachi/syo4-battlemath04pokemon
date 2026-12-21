@@ -149,7 +149,7 @@ for (const l of legends) {
 ok(G.GOD_TIME_MULT < H.HELL_TIME_MULT, `時間：GOD ${G.GOD_TIME_MULT} ＜ HELL ${H.HELL_TIME_MULT}`);
 ok(G.GOD_MIN_HITS >= 30 && G.GOD_MIN_HITS > H.HELL_MIN_HITS, `正解の数：GOD ${G.GOD_MIN_HITS} ＞ HELL ${H.HELL_MIN_HITS}`);
 ok(G.GOD_MARK_MULT > H.HELL_MARK_MULT, `しるしの倍率：GOD ${G.GOD_MARK_MULT} ＞ HELL ${H.HELL_MARK_MULT}`);
-ok(G.GOD_CLOCK_DIV >= H.HELL_CLOCK_DIV, '時計の間かく：HELL いじょうに こまかい');
+ok(G.GOD_CLOCK_RATIO[2] > H.HELL_CLOCK_RATIO, '時計の 1回の 重さ：3だんめは HELL より 重い（間かくは 半分ごと＝はやさだけの 勝負に しない。2026-12-21）');
 ok(G.GOD_CLOCK_RATIO[0] < G.GOD_CLOCK_RATIO[1] && G.GOD_CLOCK_RATIO[1] < G.GOD_CLOCK_RATIO[2], '時計の こうげきは 段ごとに 強くなる');
 ok(G.GOD_MISS_MIN_RATIO[0] > H.HELL_MISS_MIN_RATIO && G.GOD_MISS_MIN_RATIO[0] < G.GOD_MISS_MIN_RATIO[1] && G.GOD_MISS_MIN_RATIO[1] < G.GOD_MISS_MIN_RATIO[2], 'まちがいの ダメージは HELL より 重く、段ごとに 強くなる');
 // 時計：GOD の 段ごとの 1びょうあたりの 圧（N＝ふつうの制限時間を 1 として）

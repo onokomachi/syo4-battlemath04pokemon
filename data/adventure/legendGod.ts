@@ -9,7 +9,7 @@
  *    アプリと同じ問題・同じ答え方・1回目のまちがいで ×。表は ここ（GOD_UNITS）の 1か所。
  *  - **3だんかいの変身**：ナンバリオンの HP が へるごとに 変身（1段目＝数と計算／2段目＝図形と量／3段目＝変化と関係・データ）。
  *    段ごとに 時計の こうげき・まちがいの ダメージが 強くなる。
- *  - 時間 0.5倍（HELL は 0.6倍）・時計の こうげき（制限時間の 3分の1 ごと）・ヒント・しおり・どうぐ・おまもりなし・もう一度なし。
+ *  - 時間 0.5倍（HELL は 0.6倍）・時計の こうげき（制限時間の 半分ごと）・ヒント・しおり・どうぐ・おまもりなし・もう一度なし。
  *  - **少なくとも 30問 正解しないと たおれない**（HELL は 16問）。
  *  - **負けたら その日（日本時間）は もう いどめない**（こうさん・にげる・とちゅうで やめるも 同じ。はじめた日づけを セーブに のこす）。
  *  - 勝つと「✦GOD」の しるし：さいだいHP・こうげき 1.2倍（HELL の 1.1倍より 上。かさねない＝GOD が あれば HELL の 倍率は 使わない）・
@@ -28,9 +28,9 @@ export const GOD_TITLE_ID = 'adv_god';
 /** 制限時間の ばいりつ（HELL は 0.6） */
 export const GOD_TIME_MULT = 0.5;
 /** 時計の こうげき：制限時間の 何分の1 ごとに くるか（HELL と同じ 3） */
-export const GOD_CLOCK_DIV = 3;
+export const GOD_CLOCK_DIV = 2;
 /** 時計の こうげき 1回の ダメージ（いま出ている子の 最大HP に対する わりあい）。変身の 段ごと（HELL は 7％）。 */
-export const GOD_CLOCK_RATIO: readonly [number, number, number] = [0.05, 0.065, 0.08];
+export const GOD_CLOCK_RATIO: readonly [number, number, number] = [0.06, 0.075, 0.09];
 /** まちがえたときの ダメージ：（相手の こうげき×0.8）の この倍 か、いま出ている子の 最大HPの わりあい（段ごと）の 大きい方（HELL は 1.5倍・35％） */
 export const GOD_MISS_MULT = 1.4;
 export const GOD_MISS_MIN_RATIO: readonly [number, number, number] = [0.40, 0.45, 0.50];
