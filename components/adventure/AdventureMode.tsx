@@ -25,6 +25,8 @@ import { missingLines } from '../../data/adventure/gymRequirements';
 import { getLegend, legendsInTown } from '../../data/adventure/legends';
 import { requestSaveCheckpoint } from '../../services/portal';
 import { isLegendHell } from '../../data/adventure/legendHell';
+import { GOD_LEGEND_ID, GOD_REWARD, GOD_APPS, GOD_MARK_MULT, godLockedToday, jstDay } from '../../data/adventure/legendGod';
+import { prefetchAppRounds } from '../../services/appRounds';
 import {
   TEAM_MEMBERS, TEAM_HIDEOUT, TEAM_CHAPTERS,
   AMBUSH_LINES, rescueLines, HIDEOUT_SKIP_SHARD_COST, HIDEOUT_SKIP_LINES,
@@ -125,20 +127,28 @@ const AdventureMode: React.FC<Props> = ({
     // 伝説・幻は「決めてあるレベル」と「手持ちの平均＋10」の高い方（いつも一段えらい。2026-11-12）
     const cur = useAdventureStore.getState().save;
     const isLegend = raw.kind === 'legend' || raw.kind === 'legend-wild';
+    // ナンバリオン GOD：祠で あらわれる ナンバリオンは いつも GOD（2026-12-21。HELL の さらに上。かさねない）
+    const isGod = raw.kind === 'legend' && raw.legendId === GOD_LEGEND_ID;
     const setup: BattleSetup = {
       ...raw,
+      god: isGod,
       // 伝説 HELL：祠の伝説で、伝説・幻を5体 なかまにしたあと（2026-11-18。野生の伝説は今のまま）
-      hell: raw.kind === 'legend' && isLegendHell(cur.legends),
+      hell: raw.kind === 'legend' && !isGod && isLegendHell(cur.legends),
       opponents: raw.opponents.map(o => ({ ...o, level: isLegend ? legendOpponentLevel(cur, o.level) : scaledOpponentLevel(cur, o.level) })),
     };
-    if (!onRequestBattle) { setBattle(setup); return; }
+    // GOD は はじまった とき に 日づけを のこす（負けた・こうさん・とちゅうで やめた、どれでも その日は おしまい）
+    const begin = () => {
+      if (setup.god) useAdventureStore.getState().markGodTry(jstDay());
+      setBattle(setup);
+    };
+    if (!onRequestBattle) { begin(); return; }
     if (requestingRef.current) return;
     requestingRef.current = true;
     // どの町のバトルか（町のスタミナを使う）。リーグ・アジトなど単元の無い所は共通だけ
     const townKey = sanmonTownKeyOf(getTown(setup.townId ?? '')?.unit);
     void onRequestBattle(townKey ? `${setup.kind}@${townKey}` : setup.kind).then((r) => {
       requestingRef.current = false;
-      if (r.ok) setBattle(setup);
+      if (r.ok) begin();
       else setDialogue({ speaker: 'スタミナ', lines: [r.message ?? 'スタミナが たりないよ'], onDone: () => setDialogue(null) });
     });
   }, [onRequestBattle]);
@@ -440,6 +450,9 @@ const AdventureMode: React.FC<Props> = ({
       });
     };
     (window as any).__advAddLegend = (defId: string) => store.addLegend(defId);
+    // GOD の確かめ用（開発ビルドだけ）：きょうの 日づけを けす・✦GOD を つける
+    (window as any).__advGodReset = () => store.markGodTry('');
+    (window as any).__advGodMark = (defId: string = GOD_LEGEND_ID) => store.markGod(defId);
     // 手持ちの先頭に 入れる・進化ずみにする（進化後の絵・伝説の大きさの確かめ用。開発ビルドだけ）
     (window as any).__advLead = (uid: string) => store.setParty([uid]);
     (window as any).__advEvolveMark = (uid: string) => store.markEvolved(uid);
@@ -588,6 +601,52 @@ const AdventureMode: React.FC<Props> = ({
       const shrineForget = legend.units.reduce((n, u) => n + (forgetByUnit[u] ?? 0), 0);
       const forgetLine = shrineForget > 0 ? [`🍂 この祠の 単元に わすれかけが ${shrineForget}こうもく あるよ（ふくしゅうで おもいだそう）`] : [];
 
+      // ナンバリオン：いつも GOD。すでに なかまにした子も、祠で もう一度 GOD に いどめる（✦GOD が まだのとき）
+      const isGodShrine = legend.id === GOD_LEGEND_ID;
+      const godDone = isGodShrine && save.owned.some(o => o.defId === legend.id && o.god);
+      if (isGodShrine && !godDone && (st.ready || st.taken)) {
+        if (godLockedToday(save)) {
+          setDialogue({
+            speaker: `${legend.name}の祠`, accent: legend.shrine.color,
+            lines: ['祠の 扉は とざされている ――', 'きょうは もう ちょうせん できない。あした また 来よう。', '(GOD は 負けたら その日は おしまい。日本時間で 日が かわると また いどめるよ。)'],
+            onDone: () => setDialogue(null),
+          });
+          return;
+        }
+        prefetchAppRounds(GOD_APPS);
+        setDialogue({
+          speaker: `${legend.name}の祠`, accent: legend.shrine.color,
+          lines: [
+            ...(st.taken ? ['祠の 奥で、ナンバリオンの 光が ふたたび 目を さました。', 'ナンバリオン「……神の 試練に、もう一度 いどむか。」'] : [...legend.legendText, ...legend.awakenText]),
+            '✦ GOD ―― 祠の 気配が HELL とも ぜんぜん ちがう。',
+            '14の 町の いちばん むずかしい もんだい。3だんかいに 変身する。ヒントも どうぐも もう一度も ない。30もん こたえないと たおれない。',
+            '(まけたら きょうは もう ちょうせん できないよ。ぜんぶ おぼえて いどもう！)',
+          ],
+          onDone: () => {
+            setDialogue(null);
+            startBattle({
+              kind: 'legend',
+              trainerName: legend.name,
+              opponents: [{ defId: legend.id, level: legend.level }],
+              subtopics: legendSubtopics(legend),
+              questionsPerOpponent: 6,
+              catchable: false,
+              reward: GOD_REWARD,
+              townId: town.id,
+              legendId: legend.id,
+            });
+          },
+        });
+        return;
+      }
+      if (godDone) {
+        setDialogue({
+          speaker: `${legend.name}の祠`, accent: legend.shrine.color,
+          lines: ['祠は しずかに かがやいている。', `${legend.name}は ✦GOD の しるしを もって、あなたの となりに いる。`, '「ナンバーランドの神」―― もう、この祠に 試練は ない。'],
+          onDone: () => setDialogue(null),
+        });
+        return;
+      }
       if (st.taken) {
         setDialogue({
           speaker: `${legend.name}の祠`, accent: legend.shrine.color,
@@ -919,7 +978,36 @@ const AdventureMode: React.FC<Props> = ({
     // --- 伝説・幻: 勝てば必ず仲間になる ---
     if (setup.kind === 'legend' && setup.legendId) {
       const legend = getLegend(setup.legendId);
-      if (result.won && legend) {
+      if (result.won && legend && setup.god) {
+        // ナンバリオン GOD：すでに いる ナンバリオンには ✦GOD の しるしだけ（2体目は ふやさない）。まだなら なかま＋✦GOD
+        const have = useAdventureStore.getState().save.owned.some(o => o.defId === legend.id);
+        if (have) store.markGod(legend.id);
+        else {
+          store.addLegend(legend.id);
+          store.catchMonster(legend.id, setup.opponents[0]?.level ?? legend.level, { god: true });
+        }
+        after.push({
+          speaker: legend.name, accent: legend.shrine.color,
+          lines: [
+            ...(have ? [] : legend.joinText),
+            'ナンバリオン「……見事だ。きみは この世界を、ぼくより よく 知っている。」',
+            'ナンバリオン「神の 名を、きみに ゆずろう。」',
+            `✦ GOD を のりこえた あかし！ ${legend.name}の さいだいHPと こうげきが ${GOD_MARK_MULT}ばいに なった。`,
+            '✦ しょうごう「ナンバーランドの神」を 手に入れた！',
+          ],
+          onDone: () => setDialogue(null),
+        });
+      } else if (!result.won && legend && setup.god) {
+        after.push({
+          accent: legend.shrine.color,
+          lines: [
+            'ナンバリオン「……まだ だ。神の 試練は、そう たやすくない。」',
+            `${legend.name}は、光に つつまれて 祠へ もどっていった……`,
+            'きょうは もう ちょうせん できない。あした また 来よう。(日本時間で 日が かわると いどめるよ)',
+          ],
+          onDone: () => setDialogue(null),
+        });
+      } else if (result.won && legend) {
         store.addLegend(legend.id);
         // たたかったときのレベルのまま 仲間になる（手持ちに合わせて上がっていることがある。2026-11-12）
         store.catchMonster(legend.id, setup.opponents[0]?.level ?? legend.level, { hell: !!setup.hell });
@@ -1182,7 +1270,10 @@ const AdventureMode: React.FC<Props> = ({
         z: -half * 0.62 + i * (half * 0.12),
         lines: st.legend.legendText,
         // FieldScene に状態を渡すための小さな約束(見た目の切りかえに使う)
-        afterLines: [st.taken ? 'taken' : st.ready ? 'ready' : 'locked'],
+        // ナンバリオンは なかまにしたあとも ✦GOD に いどめるうちは 光る（きょう いどめるときだけ）
+        afterLines: [st.taken
+          ? (st.legend.id === GOD_LEGEND_ID && !save.owned.some(o => o.defId === st.legend.id && o.god) && !godLockedToday(save) ? 'ready' : 'taken')
+          : st.ready ? 'ready' : 'locked'],
         legendId: st.legend.id,
         shrineStyle: st.legend.shrine,
       });

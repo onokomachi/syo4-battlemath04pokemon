@@ -10,6 +10,7 @@
 - 問題データでは `appRound(app, round, 見出し)`（`data/appRounds.ts`）で「どの画面を出すか」だけを書く。
   出すたびに アプリの作り方で問題を作り、`components/guided/AppRoundHost.tsx` が「白い紙」（`.app-paper`）の上に出す。
   判定は ほかの guided と同じく **1回目のまちがいで ×**。ラウンドの定義は `apps/<app>/sanmon.tsx`、一覧は `apps/registry.ts`。
+  `GuidedAppRoundData.level` に レベルの id を 入れると その レベルだけを 出す（なければ ランダム。ナンバリオン GOD の「いちばん むずかしい レベル」で つかう。`docs/BATTLE.md`）。
 - **図鑑番号は `data/adventure/legacyDex.ts` の名簿で決まる。** サブトピックを足したら `ADDED_DEX_ORDER` の いちばん後ろに書き足す
   （番号＝絵のファイル名・つかまえた記録。途中に入れると ずれる）。単元ボスも `BOSS_ROWS` の いちばん後ろに足す。
   絵が無いものは `node scripts/make-placeholder-sprites.mjs` で仮の絵（色ちがい）を作り、本番の絵で上書きする。

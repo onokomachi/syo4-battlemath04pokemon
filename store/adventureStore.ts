@@ -96,6 +96,11 @@ export interface AdventureSave {
    * shrineState は 「計算で ready」または「ここに入っている」なら ready。入れるのは markShrinesReady だけ。
    */
   shrineReady?: string[];
+  /**
+   * ナンバリオン GOD に いどんだ 日づけ（日本時間 YYYY-MM-DD。2026-12-21）。負けたら・やめたら その日は もう いどめない（data/adventure/legendGod.ts）。
+   * はじめた とき（バトルが 始まった とき）に 書く。古いセーブには ない（なければ いつでも いどめる）。
+   */
+  godTryDate?: string;
   updatedAt: number;
 }
 
@@ -340,10 +345,14 @@ interface AdventureState {
   recognizeLegend: (legendId: string) => void;
   /** 挑める祠を「いちど開いた」として覚える（足すだけ。増えなければ何もしない・保存しない。2026-12-11） */
   markShrinesReady: (legendIds: string[]) => void;
+  /** ナンバリオン GOD に いどんだ 日づけを のこす（日本時間。負けたら・やめたら その日は おしまい。2026-12-21） */
+  markGodTry: (day: string) => void;
+  /** 今いる ナンバリオンに ✦GOD の しるしを つける（2体目は ふやさない）。つけられたら true */
+  markGod: (defId: string) => boolean;
 
   // --- モンスター ---
   seeMonster: (defId: string) => void;
-  catchMonster: (defId: string, level: number, opts?: { hell?: boolean }) => OwnedMonster;
+  catchMonster: (defId: string, level: number, opts?: { hell?: boolean; god?: boolean }) => OwnedMonster;
   /** その子を にがす（MP の量を返す。にがせないときは reason）。図鑑の「つかまえた」は のこる */
   releaseMonster: (uid: string) => { ok: true; mp: number } | { ok: false; reason: string };
   /** テキトウ団の下っ端に負けたとき、手持ちの1体をさらわれた記録にする */
@@ -457,6 +466,15 @@ export const useAdventureStore = create<AdventureState>((set, get) => {
       update(s => ({ ...s, shrineReady: [...(s.shrineReady ?? []), ...add] }));
     },
 
+    markGodTry: day => update(s => (s.godTryDate === day ? s : { ...s, godTryDate: day })),
+
+    markGod: defId => {
+      const target = get().save.owned.find(o => o.defId === defId);
+      if (!target) return false;
+      update(s => ({ ...s, owned: s.owned.map(o => (o.uid === target.uid ? { ...o, god: true } : o)) }));
+      return true;
+    },
+
     /** はじめて見るイベントなら true を返し、記録する */
     markEvent: id => {
       const { save } = get();
@@ -522,7 +540,7 @@ export const useAdventureStore = create<AdventureState>((set, get) => {
     catchMonster: (defId, level, opts) => {
       // つかまえた子は元気な状態で仲間になる(弱らせてから捕まえる都合上、
       // 捕獲時のHPをそのまま引きつぐと瀕死のまま加入してしまうため)
-      const mon: OwnedMonster = withPowers({ uid: newUid(), defId, level, exp: 0, caughtAt: Date.now(), ...(opts?.hell ? { hell: true } : {}) });
+      const mon: OwnedMonster = withPowers({ uid: newUid(), defId, level, exp: 0, caughtAt: Date.now(), ...(opts?.hell && !opts?.god ? { hell: true } : {}), ...(opts?.god ? { god: true } : {}) });
       mon.hp = monsterMaxHp(mon);
       update(s => {
         const party = s.party.length < 3 ? [...s.party, mon.uid] : s.party;
@@ -890,6 +908,7 @@ export const adventureStats = (save: AdventureSave): AdventureStats => {
     maxLevel: save.owned.reduce((mx, o) => Math.max(mx, o.level), 0),
     towns: visited.size,
     league: save.champion ? 5 : save.leagueProgress,
+    god: save.owned.filter(o => o.god).length,
     dexTotal: MONSTER_DEX.length,
   };
 };
