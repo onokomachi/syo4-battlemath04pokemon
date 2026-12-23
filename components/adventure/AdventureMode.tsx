@@ -34,6 +34,7 @@ import {
 import {
   LEAGUE_TOWN, LEAGUE_SPAWN, buildLeagueNpcs, leagueCorridor, isLeagueBattle, bannedInLeague, leagueBanLines,
 } from '../../data/adventure/league';
+import { CHAMP_LEVEL, CHAMP_MIN_DIFFICULTY, CHAMP_UNITS, LEAGUE_STREAK } from '../../data/adventure/leagueRun';
 import FieldScene, { type FieldControl } from './field/FieldScene';
 import { playFieldBgm, muteFieldBgm, stopAllBgm, isBgmMuted, setBgmMuted } from './audio/bgm';
 import { ActionButton, VirtualPad } from './ui/VirtualPad';
@@ -116,6 +117,8 @@ const AdventureMode: React.FC<Props> = ({
     });
   }, []);
   const [battle, setBattle] = useState<BattleSetup | null>(null);
+  /** リーグで 負けた回数（かわると 回廊を 作りなおして 入り口に 立つ） */
+  const [leagueTry, setLeagueTry] = useState(0);
   const [dialogue, setDialogue] = useState<Dialogue | null>(null);
   /**
    * バトルを始める入口。すべてのバトル（野生・トレーナー・ジム・リーグ・伝説・テキトウ団）はここを通す。
@@ -148,6 +151,8 @@ const AdventureMode: React.FC<Props> = ({
     // GOD は はじまった とき に 日づけを のこす（負けた・こうさん・とちゅうで やめた、どれでも その日は おしまい）
     const begin = () => {
       if (setup.god) useAdventureStore.getState().markGodTry(jstDay());
+      // リーグは しるしを のこす（バトルの とちゅうで 画面を とじても 連勝は とぎれる）
+      if (isLeagueBattle(setup.kind)) useAdventureStore.getState().startLeagueBattle();
       setBattle(setup);
     };
     if (!onRequestBattle) { begin(); return; }
@@ -161,6 +166,12 @@ const AdventureMode: React.FC<Props> = ({
       else setDialogue({ speaker: 'スタミナ', lines: [r.message ?? 'スタミナが たりないよ'], onDone: () => setDialogue(null) });
     });
   }, [onRequestBattle]);
+  // リーグの バトルの とちゅうで 画面を とじていたら、連勝は とぎれる
+  useEffect(() => {
+    if (!useAdventureStore.getState().save.leagueBattle) return;
+    useAdventureStore.getState().breakLeague();
+    setDialogue({ speaker: 'ナンバーリーグの きまり', lines: ['しょうぶの とちゅうで やめたので、連勝は とぎれたよ。', '1人目から もう一度 いどもう！'], onDone: () => setDialogue(null) });
+  }, []);
   const [nearNpc, setNearNpc] = useState<FieldNpcDef | null>(null);
   /** テキトウ団の下っ端。フィールドに1体だけ、時間経過でランダムに現れて追ってくる。 */
   const [ambush, setAmbush] = useState<{ id: string; sprite: string; x: number; z: number } | null>(null);
@@ -266,8 +277,8 @@ const AdventureMode: React.FC<Props> = ({
 
   /** リーグの回廊のかたち(扉の開き具合)。町にいるときは undefined。 */
   const corridor = useMemo(
-    () => (inLeague ? leagueCorridor(save.leagueProgress, save.champion) : undefined),
-    [inLeague, save.leagueProgress, save.champion],
+    () => (inLeague ? leagueCorridor(save.leagueProgress) : undefined),
+    [inLeague, save.leagueProgress],
   );
 
   // ロックされている町にいたら、行ける町へ移す(先生が途中でロックした場合の保険)
@@ -472,11 +483,13 @@ const AdventureMode: React.FC<Props> = ({
     // ショップの店員さんまで歩かなくても ショップ（ガチャの入り口）を開けるように
     (window as any).__advOverlay = (o: Overlay) => setOverlay(o);
     // 町を うつる（スタミナ道場の確かめなど。ふつうは マップから）
+    // リーグの n人目まで 勝った ことに する
+    (window as any).__advLeague = (n: number) => { store.breakLeague(); if (n > 0) store.winLeague(n); };
     (window as any).__advTown = (id: string) => store.setTown(id);
     (window as any).__advState = () => ({
       ambush, legendWander, kidnapped: save.kidnapped, badges: save.badges, items: save.items,
       party: save.party, owned: save.owned, townId: save.townId, legends: save.legends,
-      wildLegendRecognized: save.wildLegendRecognized,
+      wildLegendRecognized: save.wildLegendRecognized, league: { progress: save.leagueProgress, champion: save.champion, best: save.leagueBest, battle: !!save.leagueBattle },
       // 祠・テキトウ団などの位置（テストで そばまで ワープするため）
       npcs: fieldNpcs.map(n => ({ id: n.id, kind: n.kind, x: n.x, z: n.z })),
     });
@@ -780,9 +793,12 @@ const AdventureMode: React.FC<Props> = ({
       const pool = e.units.flatMap(u => MONSTERS_BY_UNIT[u] ?? [])
         .slice().sort((a, b) => b.difficulty - a.difficulty);
       const level = 30 + idx * 3;
+      // 5連戦ぶんの 共通スタミナが 足りなければ、1人目の 前に 知らせる（とちゅうで きれると 進めない）
+      const need = (stamina?.costOf?.(null) ?? 0) * LEAGUE_STREAK;
+      const short = idx === 0 && !!stamina && !stamina.noCommon && stamina.common < need;
       setDialogue({
         speaker: `${e.title} ${e.name}`, portrait, accent: '#7c3aed',
-        lines: e.lines,
+        lines: short ? [...e.lines, `(5連戦には 共通スタミナが ${need} いるよ。いまは ${stamina!.common}。たりなくなったら ためてから つづきが できる。町へは もどらないでね)`] : e.lines,
         onDone: () => {
           setDialogue(null);
           startBattle({
@@ -801,14 +817,22 @@ const AdventureMode: React.FC<Props> = ({
       return;
     }
     if (npc.kind === 'champion') {
-      // チャンピオンは7タイプすべてから…では長すぎるので、地方を代表する3体
-      const picks = ['大きい数のしくみ', '分数', '倍の見方']
-        .map(u => (MONSTERS_BY_UNIT[u] ?? []).slice().sort((a, b) => b.difficulty - a.difficulty)[0])
-        .filter(Boolean);
+      // いちど 勝ちぬいた あと：もう一度は 入り口から 5連戦
+      if (save.leagueProgress >= LEAGUE_STREAK) {
+        setDialogue({
+          speaker: CHAMPION.name, portrait, accent: '#f59e0b',
+          lines: ['いい しょうぶ だった。', 'もう一度 やるなら、町へ もどって、また 1人目から 勝ちぬいて おいで。'],
+          onDone: () => setDialogue(null),
+        });
+        return;
+      }
+      // 単元ボス5体・むずかしい問題の 中の 苦手な 3分の1（数は data/adventure/leagueRun.ts）
+      const picks = CHAMP_UNITS.map(u => BOSS_BY_UNIT[u]).filter(Boolean);
+      const hard = Object.values(MONSTERS_BY_UNIT).flat().filter(m => m.difficulty >= CHAMP_MIN_DIFFICULTY).map(m => m.subtopic);
       setDialogue({
         speaker: CHAMPION.name, portrait, accent: '#f59e0b',
         lines: save.champion
-          ? ['また 会えたね。……もう一度、やるかい？']
+          ? ['また ここまで 勝ちぬいて きたね。……ぼくも 本気で いくよ。']
           : CHAMPION.lines,
         onDone: () => {
           setDialogue(null);
@@ -817,7 +841,8 @@ const AdventureMode: React.FC<Props> = ({
             trainerName: CHAMPION.name,
             trainerSprite: CHAMPION.sprite,
             trainerAfterLines: CHAMPION.afterLines,
-            opponents: picks.map(m => ({ defId: m.id, level: 45 })),
+            opponents: picks.map(m => ({ defId: m.id, level: CHAMP_LEVEL })),
+            subtopics: hard,
             questionsPerOpponent: 4,
             catchable: false,
             reward: { mp: save.champion ? 600 : 2000 },
@@ -1134,38 +1159,38 @@ const AdventureMode: React.FC<Props> = ({
       });
     }
 
-    // --- リーグの回廊 ---
-    if (setup.kind === 'elite') {
-      if (result.won) {
+    // --- リーグの回廊：5連戦（data/adventure/leagueRun.ts） ---
+    if (isLeagueBattle(setup.kind)) {
+      const n = setup.kind === 'champion' ? LEAGUE_STREAK : ELITE_FOUR.findIndex(e => e.name === setup.trainerName) + 1;
+      if (!result.won) {
+        const had = save.leagueProgress;
+        store.breakLeague();
+        setLeagueTry(t => t + 1); // 入り口へ もどす
+        after.push({
+          accent: '#f43f5e',
+          lines: [
+            setup.kind === 'champion' ? 'チャンピオンには とどかなかった……' : result.fled ? 'しょうぶを おりた……' : 'まけて しまった……',
+            had > 0 ? `${had}人 つづけて 勝った。でも 連勝は ここまで。回廊の 扉が しまっていく。` : '回廊の 入り口に もどってきた。',
+            'てもちを 育てて、1人目から もう一度 いどもう！',
+          ],
+          onDone: () => setDialogue(null),
+        });
+      } else if (n < LEAGUE_STREAK) {
+        store.winLeague(n);
         // 扉が開く。フィールドはそのままなので、歩いて奥へ進む。
-        const idx = ELITE_FOUR.findIndex(e => e.name === setup.trainerName);
-        store.setLeagueProgress(idx + 1);
         after.push({
           accent: '#7c3aed',
           lines: [
-            'おくの 扉が、ゆっくりと ひらいた。',
-            idx + 1 >= ELITE_FOUR.length
-              ? 'この先が ―― チャンピオンの間だ。'
-              : `四天王を ${idx + 1}人 ぬいた。まだ 先がある。`,
+            `${n}人 つづけて 勝った！ (${n} / ${LEAGUE_STREAK})`,
+            n >= ELITE_FOUR.length
+              ? 'おくの 扉が、ゆっくりと ひらいた。この先が ―― チャンピオンの間だ。ここから先は どうぐも ヒントも つかえない。'
+              : 'おくの 扉が ひらいた。HPは このまま。「てもち」で 先頭を えらびなおしてから すすもう。',
           ],
           onDone: () => setDialogue(null),
         });
       } else {
-        after.push({
-          accent: '#f43f5e',
-          lines: [
-            'まけて しまった……',
-            'でも 扉は しまっていない。かいふくして、もう一度 いどもう！',
-          ],
-          onDone: () => setDialogue(null),
-        });
-      }
-    }
-
-    if (setup.kind === 'champion') {
-      if (result.won) {
         const first = !save.champion;
-        store.setChampion();
+        store.winLeague(n);
         after.push({
           speaker: CHAMPION.name, portrait: getNpcSprite(CHAMPION.sprite), accent: '#f59e0b',
           lines: CHAMPION.afterLines,
@@ -1175,7 +1200,7 @@ const AdventureMode: React.FC<Props> = ({
           after.push({
             accent: '#f59e0b',
             lines: [
-              '―― ナンバーランド地方に、あたらしい チャンピオンが うまれた。',
+              '―― 5人に つづけて 勝った。ナンバーランド地方に、あたらしい チャンピオンが うまれた。',
               `${save.playerName} の 名前は、この地方の いちばん高い ところに きざまれた。`,
               'でも、ぼうけんは まだ おわらない。',
               'つかまえていない モンスターも、まだ たくさん いるのだから。',
@@ -1184,15 +1209,6 @@ const AdventureMode: React.FC<Props> = ({
             onDone: () => setDialogue(null),
           });
         }
-      } else {
-        after.push({
-          accent: '#f43f5e',
-          lines: [
-            'チャンピオンには とどかなかった……',
-            'てもちを 育てて、もう一度 この間へ おいで。',
-          ],
-          onDone: () => setDialogue(null),
-        });
       }
     }
 
@@ -1369,7 +1385,7 @@ const AdventureMode: React.FC<Props> = ({
     <div className="fixed inset-0 z-30 bg-black overflow-hidden select-none">
       {/* 3Dフィールド */}
       <FieldScene
-        key={town.id}
+        key={inLeague ? `${town.id}-${leagueTry}` : town.id}
         paused={overlay !== 'none'}
         town={town}
         appearance={save.appearance}
@@ -1466,7 +1482,7 @@ const AdventureMode: React.FC<Props> = ({
                   ))}
                   <span
                     className={`px-1.5 py-0.5 rounded-lg text-[10px] font-black ${
-                      save.champion
+                      save.leagueProgress >= LEAGUE_STREAK
                         ? 'bg-amber-400 text-white'
                         : save.leagueProgress >= ELITE_FOUR.length
                           ? 'bg-rose-500 text-white animate-pulse'
@@ -1477,9 +1493,9 @@ const AdventureMode: React.FC<Props> = ({
                   </span>
                 </div>
                 <p className="mt-1 text-[10px] font-bold text-slate-500">
-                  {save.champion
-                    ? 'チャンピオン！ 何度でも いどめるよ。'
-                    : 'かった相手の 扉が ひらく。おくへ すすもう。'}
+                  {save.leagueProgress >= LEAGUE_STREAK
+                    ? 'チャンピオン！ もう一度は 町へ もどって 1人目から。'
+                    : `${save.leagueProgress} / ${LEAGUE_STREAK}人 つづけて かった。負けると 1人目から。`}
                 </p>
               </>
             ) : hasBadge ? (

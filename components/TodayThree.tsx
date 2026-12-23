@@ -73,7 +73,7 @@ const TodayThree: React.FC<Props> = ({ studentId, lockedUnits, appMastery, onGo 
       const j = raw ? (JSON.parse(raw) as Snap) : null;
       if (j && j.day === today) snap = j;
     } catch { /* こわれた覚えは作りなおす */ }
-    snapRef.current = snap ?? { day: today, badges: save.badges.length, league: save.leagueProgress, legends: save.legends.length };
+    snapRef.current = snap ?? { day: today, badges: save.badges.length, league: save.leagueBest ?? 0, legends: save.legends.length };
   }
   useEffect(() => {
     if (!studentId || !snapRef.current) return;
@@ -98,7 +98,7 @@ const TodayThree: React.FC<Props> = ({ studentId, lockedUnits, appMastery, onGo 
     const badges = save.badges.length;
     let b: TodayCard;
     const next = TOWNS.find((t) => !save.badges.includes(t.id) && !lockedUnits.has(t.unit));
-    const grew = badges > snap.badges || save.leagueProgress > snap.league || save.legends.length > snap.legends;
+    const grew = badges > snap.badges || (save.leagueBest ?? 0) > snap.league || save.legends.length > snap.legends;
     if (grew) {
       b = { slot: 'b', icon: '🏅', title: 'きょう ひとつ すすんだ！', sub: `バッジ ${badges} / ${TOWNS.length}`, done: true, go: 'adventure' };
     } else if (next) {
@@ -107,7 +107,7 @@ const TodayThree: React.FC<Props> = ({ studentId, lockedUnits, appMastery, onGo 
     } else if (badges < TOWNS.length) {
       b = { slot: 'b', icon: '🔓', title: 'つぎの 町を ひらこう', sub: `バッジ ${badges} / ${TOWNS.length}`, done: false, go: 'adventure' };
     } else if (!save.champion) {
-      b = { slot: 'b', icon: '👑', title: 'ナンバーリーグに ちょうせん', sub: `四天王 ${save.leagueProgress} / 4人`, done: false, go: 'adventure' };
+      b = { slot: 'b', icon: '👑', title: 'ナンバーリーグに ちょうせん', sub: '5人に つづけて かとう', done: false, go: 'adventure' };
     } else {
       const ready = readyShrineIds(save, appMastery).filter((id) => !save.legends.includes(id)).length;
       b = { slot: 'b', icon: '✦', title: ready > 0 ? 'でんせつの 祠が ひらくよ' : 'でんせつを さがそう', sub: `${save.legends.length} たい なかま`, done: false, go: 'adventure' };

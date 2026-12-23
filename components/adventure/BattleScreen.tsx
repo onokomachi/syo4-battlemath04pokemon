@@ -37,6 +37,7 @@ import FractionText from '../FractionText';
 import { DialogueBox } from './ui/DialogueBox';
 import { playBattleBgm, playLegendBgm, stopBattleBgm } from './audio/bgm';
 import { playHitSfx, playWinSfx, playLevelUpSfx } from './audio/sfx';
+import { champHitCap, champMaxHp } from '../../data/adventure/leagueRun';
 import { TIME_LIMIT_MIN_BADGES, TIME_ATTACK_EVERY_SEC, TIME_ATTACK_RATIO, timeLimitSec } from '../../data/adventure/battleTimer';
 import { abilityAtkMult, powerValue, powerLabel, powerEffect, type PowerId } from '../../data/adventure/abilities';
 import { HELL_TIME_MULT, HELL_CLOCK_DIV, HELL_CLOCK_RATIO, HELL_MISS_MULT, HELL_MISS_MIN_RATIO, HELL_MIN_HITS, weakSubtopics } from '../../data/adventure/legendHell';
@@ -143,7 +144,9 @@ const BattleScreen: React.FC<Props> = ({ setup, onFinish }) => {
   /** 伝説 HELL（祠の伝説・伝説と幻を5体 なかまにしたあと。きまりは data/adventure/legendHell.ts） */
   /** ナンバリオン GOD（祠の ナンバリオン。HELL の さらに上。きまりは data/adventure/legendGod.ts）。GOD の とき HELL は 使わない（かさねない） */
   const god = !!setup.god;
-  const hell = !!setup.hell && !god;
+  /** ナンバーリーグの チャンピオン（HELL級。5連戦の さいご。きまりは data/adventure/leagueRun.ts） */
+  const champ = setup.kind === 'champion';
+  const hell = (!!setup.hell || champ) && !god;
   /** ヒント・しおり・どうぐ・おまもり・もう一度なし（HELL と GOD） */
   const strict = hell || god;
   const baseOppStats = oppDef ? statsAtLevel(oppDef, oppLevel) : { maxHp: 30, atk: 8 };
@@ -153,6 +156,7 @@ const BattleScreen: React.FC<Props> = ({ setup, onFinish }) => {
     const best = Math.max(8, ...getPartyMonsters(save).map(p =>
       statsAtLevel(p.def, p.owned.level).atk * abilityAtkMult(p.owned) * getTypeMultiplier(p.def.type, oppDef.type)));
     if (god) return { maxHp: godMaxHp(baseOppStats.maxHp, best, oppDef.difficulty), atk: godAtk(baseOppStats.atk) };
+    if (champ) return { ...baseOppStats, maxHp: champMaxHp(baseOppStats.maxHp, best, oppDef.difficulty) };
     const tough = 1 - Math.min(0.25, (oppDef.difficulty - 1) * 0.05);
     return { ...baseOppStats, maxHp: Math.max(baseOppStats.maxHp, Math.round(best * 1.35 * tough * HELL_MIN_HITS)) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -312,7 +316,8 @@ const BattleScreen: React.FC<Props> = ({ setup, onFinish }) => {
     // setup.subtopics で渡した実在のサブトピックが無視されていた
     // (「たたかう」を押しても「問題文の解析に失敗しました」になっていた実際のバグ)。
     // oppDef.subtopic が空でないときだけそちらを優先する。
-    const st = oppDef?.subtopic ? [oppDef.subtopic] : subtopics;
+    // チャンピオンは 出す モンスターの 分野では なく、苦手な問題から
+    const st = oppDef?.subtopic && !champ ? [oppDef.subtopic] : subtopics;
     // GOD：1だんめ（数と計算）の 単元を ひとまわり ずつ（アプリの いちばん上のレベル と エラーハンター）
     setProblems(god ? makeGodDeck(0, godAcc) : pickProblems(st.length ? st : subtopics, setup.questionsPerOpponent + 3));
     setQIndex(0);
@@ -338,6 +343,12 @@ const BattleScreen: React.FC<Props> = ({ setup, onFinish }) => {
       setMessage([...setup.trainerLines, `${setup.trainerName} は ${name} をくりだした！`]);
     } else if (god) {
       setMessage(GOD_STAGES[0].lines);
+    } else if (champ) {
+      setMessage([
+        `👑 チャンピオンの ${setup.trainerName} が しょうぶを しかけてきた！`,
+        '正解していても、時間が たつと こうげきが くる。苦手な問題が 中心。ヒントも どうぐも もう一度も ない。',
+        `${setup.trainerName} は ${name} をくりだした！ (5体)`,
+      ]);
     } else if (hell) {
       setMessage([
         `🔥 HELL ―― ${name} が 本気を だした！`,
@@ -417,7 +428,7 @@ const BattleScreen: React.FC<Props> = ({ setup, onFinish }) => {
       setProblems((prev) => [...prev, ...makeGodDeck(godStageRef.current, godAcc, 2)]);
       return;
     }
-    const st = oppDef?.subtopic ? [oppDef.subtopic] : subtopics;
+    const st = oppDef?.subtopic && !champ ? [oppDef.subtopic] : subtopics;
     const more = pickProblems(st.length ? st : subtopics, setup.questionsPerOpponent + 3);
     setProblems((prev) => [...prev, ...more]);
   };
@@ -436,6 +447,7 @@ const BattleScreen: React.FC<Props> = ({ setup, onFinish }) => {
     if (pv('keeneye') && Math.random() < (pv('keeneye') ?? 0)) { d *= 2; notePower('🎯 きゅうしょのめ！ こうげき 2ばい！'); }
     // 相手の難易度が高いほど、少しだけタフにする
     d *= 1 - Math.min(0.25, ((oppDef?.difficulty ?? 2) - 1) * 0.05);
+    if (champ) d = Math.min(d, champHitCap(oppStats.maxHp));
     return Math.max(4, Math.round(d));
   };
 
@@ -1280,7 +1292,7 @@ const BattleScreen: React.FC<Props> = ({ setup, onFinish }) => {
       >
         🧃 どうぐ
         <span className="block text-xs font-bold opacity-90 mt-1">
-          {god ? '✦ GOD では つかえない' : hell ? '🔥 HELL では つかえない' : toolCount > 0 ? `${toolCount}こ もっている` : 'どうぐが ない'}
+          {god ? '✦ GOD では つかえない' : champ ? '👑 チャンピオン戦では つかえない' : hell ? '🔥 HELL では つかえない' : toolCount > 0 ? `${toolCount}こ もっている` : 'どうぐが ない'}
         </span>
       </button>
       <button
@@ -1361,7 +1373,7 @@ const BattleScreen: React.FC<Props> = ({ setup, onFinish }) => {
           <div className="flex items-center justify-between text-[11px] sm:text-xs font-black">
             <span className={remainSec > 0 ? 'text-white/80' : 'text-rose-300'}>
               {remainSec > 0
-                ? `${god ? `${GOD_STAGES[godStage].badge} ` : hell ? '🔥 HELL ' : ''}⏱ のこり ${Math.ceil(remainSec)}びょう`
+                ? `${god ? `${GOD_STAGES[godStage].badge} ` : champ ? '👑 ' : hell ? '🔥 HELL ' : ''}⏱ のこり ${Math.ceil(remainSec)}びょう`
                 : `⏱ じかんぎれ！ ${oppDef?.name ?? 'あいて'}が ${TIME_ATTACK_EVERY_SEC}びょうごとに こうげきしてくる`}
             </span>
             <span className="text-white/50">せいげん {limitSec}びょう</span>

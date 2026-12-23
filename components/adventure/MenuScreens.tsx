@@ -715,10 +715,10 @@ export const MapScreen: React.FC<{
             {!allBadges
               ? `バッジ ${save.badges.length} / ${TOWNS.length} ―― ぜんぶ 集めると ちょうせんできる`
               : inLeague
-                ? 'いま 回廊の 中にいる。町へ もどるには 上から 町を えらぼう'
+                ? `いま 回廊の 中（${save.leagueProgress} / 5人）。町へ もどると 連勝は おわり`
                 : save.champion
-                  ? 'チャンピオンの間へ。何度でも いどめる'
-                  : `さいごの回廊へ ―― 四天王 ${save.leagueProgress} / 4人`}
+                  ? 'チャンピオン！ もう一度 5連戦に いどめる'
+                  : 'さいごの回廊へ ―― 5人に つづけて 勝とう'}
             {allBadges && <span className="block">🚫 伝説・幻の モンスターは つかえないよ</span>}
           </span>
         </button>

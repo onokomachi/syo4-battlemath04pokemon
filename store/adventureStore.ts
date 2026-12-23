@@ -12,6 +12,7 @@ import { MONSTER_DEX, MONSTERS_BY_UNIT, getMonster, statsAtLevel, expToNext } fr
 import { TOWNS, BADGE_NAMES, getTown } from '../data/adventure/towns';
 import { requirementFor, type GymProgress } from '../data/adventure/gymRequirements';
 import { ADVENTURE_TITLES, rankPoints, trainerRank, type AdventureTitleDef, type RankStatKey } from '../data/adventure/ranks';
+import { LEAGUE_RULE_VER, LEAGUE_STREAK, resetOldLeague } from '../data/adventure/leagueRun';
 import { ALL_LEGENDS, legendsInTown, type LegendDef } from '../data/adventure/legends';
 import { TEAM_CHAPTERS, TEAM_HIDEOUT } from '../data/adventure/team';
 import { getAllMastery } from '../services/learningLogService';
@@ -65,9 +66,17 @@ export interface AdventureSave {
   /** 自分のHP(バトルをまたいで持ちこす) */
   hp: number;
   maxHp: number;
-  /** リーグの進行度(0=未挑戦, 1〜4=四天王, 5=チャンピオン撃破) */
+  /** ナンバーリーグ：いま つづけて 勝っている 人数（0〜5。負けたら 0。data/adventure/leagueRun.ts） */
   leagueProgress: number;
+  /** 5連戦に 勝ちぬいた ことが あるか */
   champion: boolean;
+  /** いちばん 多く つづけて 勝った 人数（称号） */
+  leagueBest?: number;
+  /** リーグの バトルの さいちゅう（とちゅうで やめると 1人目から） */
+  leagueBattle?: boolean;
+  /** リーグの きまりの 版・前の きまりの 記録（1回だけ 消した） */
+  leagueRule?: number;
+  leagueOld?: { progress: number; champion: boolean };
   /** 進化ずみの個体 uid */
   evolved: string[];
   /** 仲間にした伝説・幻の ID */
@@ -176,6 +185,8 @@ const emptySave = (): AdventureSave => ({
   maxHp: 60,
   leagueProgress: 0,
   champion: false,
+  leagueBest: 0,
+  leagueRule: LEAGUE_RULE_VER,
   evolved: [],
   legends: [],
   teamChapters: [],
@@ -211,6 +222,13 @@ const hydrateSave = (partial: Partial<AdventureSave> | null | undefined): Advent
   // アビリティ（種類＋Lv。2026-11-12）が まだの子・前のしくみの子は、1回だけ きめなおす
   if (merged.owned.some(o => o.powerVer !== POWER_VER)) {
     merged.owned = merged.owned.map(o => (o.powerVer !== POWER_VER ? withPowers(o) : o));
+  }
+  // ナンバーリーグ 5連戦（2026-12-23）：前の きまりの 記録は 1回だけ 消す（祠の ひらきは 消す前に たしかめる）
+  if (partial && partial.leagueRule !== LEAGUE_RULE_VER) {
+    // ここは 起動の とちゅうで よばれるので、下で 定義する shrineState は 使えない（例外に なると セーブが 空に なる）。条件を じかに 数える
+    const number = merged.champion && TOWNS.every(t => merged.badges.includes(t.id))
+      && merged.legends.filter(id => id.startsWith('legend-')).length >= 7;
+    return resetOldLeague({ ...merged, leagueRule: undefined }, number);
   }
   return merged;
 };
@@ -335,8 +353,12 @@ interface AdventureState {
   markEvent: (id: string) => boolean;
   markNpcDefeated: (npcId: string) => void;
   awardBadge: (townId: string) => void;
-  setLeagueProgress: (n: number) => void;
-  setChampion: () => void;
+  /** リーグの バトルが はじまった（とちゅうで やめたら 1人目から に するための しるし） */
+  startLeagueBattle: () => void;
+  /** リーグで n人目まで つづけて 勝った（5＝チャンピオン） */
+  winLeague: (n: number) => void;
+  /** 連勝が とぎれた（負け・こうさん・とちゅうで やめた） */
+  breakLeague: () => void;
   markEvolved: (uid: string) => void;
   addLegend: (legendId: string) => void;
   clearTeamChapter: (chapterId: string) => void;
@@ -415,7 +437,8 @@ export const useAdventureStore = create<AdventureState>((set, get) => {
       const { slots } = get();
       const slot = slots[index];
       if (!slot) return;
-      const next = { ...hydrateSave(slot), updatedAt: Date.now() };
+      // 連勝は スロットから もどせない（負けるたびに 読みこみなおす 近道を 作らない）
+      const next = { ...hydrateSave(slot), leagueProgress: 0, leagueBattle: false, updatedAt: Date.now() };
       persist(next);
       set({ save: next });
     },
@@ -457,7 +480,8 @@ export const useAdventureStore = create<AdventureState>((set, get) => {
       set({ save: next });
     },
 
-    setTown: townId => update(s => ({ ...s, townId })),
+    // 回廊から 出たら 連勝は おわり（かいふく所へ 行って もどる 近道を 作らない）
+    setTown: townId => update(s => ({ ...s, townId, ...(s.townId === 'league' && townId !== 'league' ? { leagueProgress: 0, leagueBattle: false } : {}) })),
 
     markShrinesReady: legendIds => {
       const have = new Set(get().save.shrineReady ?? []);
@@ -491,9 +515,14 @@ export const useAdventureStore = create<AdventureState>((set, get) => {
     awardBadge: townId =>
       update(s => (s.badges.includes(townId) ? s : { ...s, badges: [...s.badges, townId] })),
 
-    setLeagueProgress: n => update(s => ({ ...s, leagueProgress: Math.max(s.leagueProgress, n) })),
+    startLeagueBattle: () => update(s => ({ ...s, leagueBattle: true })),
 
-    setChampion: () => update(s => ({ ...s, champion: true, leagueProgress: 5 })),
+    winLeague: n => update(s => ({
+      ...s, leagueBattle: false, leagueProgress: n, leagueBest: Math.max(s.leagueBest ?? 0, n),
+      champion: s.champion || n >= LEAGUE_STREAK,
+    })),
+
+    breakLeague: () => update(s => ({ ...s, leagueBattle: false, leagueProgress: 0 })),
 
     markEvolved: uid =>
       update(s => (s.evolved.includes(uid) ? s : { ...s, evolved: [...s.evolved, uid] })),
@@ -907,7 +936,7 @@ export const adventureStats = (save: AdventureSave): AdventureStats => {
     correct,
     maxLevel: save.owned.reduce((mx, o) => Math.max(mx, o.level), 0),
     towns: visited.size,
-    league: save.champion ? 5 : save.leagueProgress,
+    league: Math.max(save.champion ? LEAGUE_STREAK : 0, save.leagueBest ?? 0),
     god: save.owned.filter(o => o.god).length,
     dexTotal: MONSTER_DEX.length,
   };
@@ -1010,7 +1039,7 @@ export const shrineState = (save: AdventureSave, legend: LegendDef, appMastery?:
       const caught = dexProgress(save).caught;
       if (caught < 100) missing.push(`モンスターを 100しゅるい つかまえる (${caught} / 100)`);
     } else {
-      if (!save.champion) missing.push('チャンピオンに かつ');
+      if (!save.champion) missing.push('ナンバーリーグで 5人に つづけて かつ');
       const badges = save.badges.length;
       if (badges < TOWNS.length) missing.push(`${TOWNS.length}この バッジを 集める (${badges} / ${TOWNS.length})`);
       const legendCount = save.legends.filter(id => id.startsWith('legend-')).length;
