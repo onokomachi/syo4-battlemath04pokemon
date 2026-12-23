@@ -17,7 +17,7 @@ import { battleProblems } from '../../data';
 import { ELEMENTS } from '../../data/adventure/elements';
 import { CHAMPION, ELITE_FOUR, RIVALS, getNpcSprite } from '../../data/adventure/people';
 import {
-  useAdventureStore, canChallengeLeague, gymProgress, earnedAdventureTitles,
+  useAdventureStore, getPartyMonsters, canChallengeLeague, gymProgress, earnedAdventureTitles,
   shrinesInTown, readyShrineIds, pendingTeamChapter, canEnterHideout, evolvableInParty,
   ambushCondition, kidnappedInTown, pickKidnapCandidate, scaledOpponentLevel, legendOpponentLevel, partyHpTotals,
 } from '../../store/adventureStore';
@@ -32,7 +32,7 @@ import {
   AMBUSH_LINES, rescueLines, HIDEOUT_SKIP_SHARD_COST, HIDEOUT_SKIP_LINES,
 } from '../../data/adventure/team';
 import {
-  LEAGUE_TOWN, LEAGUE_SPAWN, buildLeagueNpcs, leagueCorridor,
+  LEAGUE_TOWN, LEAGUE_SPAWN, buildLeagueNpcs, leagueCorridor, isLeagueBattle, bannedInLeague, leagueBanLines,
 } from '../../data/adventure/league';
 import FieldScene, { type FieldControl } from './field/FieldScene';
 import { playFieldBgm, muteFieldBgm, stopAllBgm, isBgmMuted, setBgmMuted } from './audio/bgm';
@@ -126,6 +126,15 @@ const AdventureMode: React.FC<Props> = ({
     // 敵のレベルを 手持ちの育ちぐあい・バッジの数に合わせて引き上げる（2026-11-12。伝説・幻は そのまま）
     // 伝説・幻は「決めてあるレベル」と「手持ちの平均＋10」の高い方（いつも一段えらい。2026-11-12）
     const cur = useAdventureStore.getState().save;
+    // ナンバーリーグは 伝説・幻を つかえない（2026-12-23）。スタミナを つかう前に 止めて、てもちの画面を ひらく
+    if (isLeagueBattle(raw.kind)) {
+      const banned = getPartyMonsters(cur).filter(p => bannedInLeague(p.def.id)).map(p => p.def.name);
+      const lines = leagueBanLines(banned, cur.owned.some(o => !bannedInLeague(o.defId)));
+      if (lines) {
+        setDialogue({ speaker: 'ナンバーリーグの きまり', lines, onDone: () => { setDialogue(null); setOverlay('party'); } });
+        return;
+      }
+    }
     const isLegend = raw.kind === 'legend' || raw.kind === 'legend-wild';
     // ナンバリオン GOD：祠で あらわれる ナンバリオンは いつも GOD（2026-12-21。HELL の さらに上。かさねない）
     const isGod = raw.kind === 'legend' && raw.legendId === GOD_LEGEND_ID;
@@ -1601,6 +1610,8 @@ const AdventureMode: React.FC<Props> = ({
       {/* 会話 */}
       {dialogue && (
         <DialogueBox
+          // 会話が かわったら 1行目から（続けて 出すと 前の 行の番号を 引きついで はじめの文が とぶ）
+          key={`${dialogue.speaker ?? ''}|${dialogue.lines.join('|')}`}
           speaker={dialogue.speaker}
           portrait={dialogue.portrait}
           lines={dialogue.lines}

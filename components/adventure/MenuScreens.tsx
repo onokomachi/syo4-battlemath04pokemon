@@ -11,7 +11,7 @@ import {
 import { MonsterSilhouette } from './MonsterSilhouette';
 import { ELEMENTS, getStrongAgainst, getWeakAgainst } from '../../data/adventure/elements';
 import { TOWNS, BADGE_NAMES } from '../../data/adventure/towns';
-import { LEAGUE_TOWN } from '../../data/adventure/league';
+import { LEAGUE_TOWN, bannedInLeague } from '../../data/adventure/league';
 import { ABILITIES, ITEMS, type ItemId } from '../../data/adventure/adventureTypes';
 import {
   useAdventureStore, dexProgress, getPartyMonsters,
@@ -285,6 +285,8 @@ export const PartyScreen: React.FC<{ onClose: () => void; onReleaseMp?: (mp: num
   const [releaseMsg, setReleaseMsg] = useState<string | null>(null);
   const shards = useLevelCaps(s => s.shards);
   const party = getPartyMonsters(save);
+  // ナンバーリーグの 中では 伝説・幻に 🚫 を つける（つかえない。止めるのは AdventureMode の startBattle）
+  const inLeague = save.townId === LEAGUE_TOWN.id;
   // いま「いれかえる」対象として選んでいる手持ちのマス(0〜2)。null なら未選択。
   const [selectedSlot, setSelectedSlot] = useState<number | null>(null);
 
@@ -353,6 +355,11 @@ export const PartyScreen: React.FC<{ onClose: () => void; onReleaseMp?: (mp: num
         ◀▶ で 順番を いれかえられるよ。マスを タップしてから 下の「つかまえた モンスター」を
         タップすると、その子と いれかわるよ。
       </p>
+      {inLeague && (
+        <p data-testid="league-ban-note" className="mb-3 rounded-2xl bg-rose-600 px-4 py-2 text-sm sm:text-base font-black text-white">
+          🚫 ナンバーリーグでは 伝説・幻の モンスターは つかえないよ
+        </p>
+      )}
       {selectedSlot !== null && (
         <div className="mb-3 flex items-center gap-2 rounded-2xl bg-amber-400/90 px-4 py-2">
           <p className="text-amber-950 font-black text-sm sm:text-base flex-1">
@@ -464,6 +471,9 @@ export const PartyScreen: React.FC<{ onClose: () => void; onReleaseMp?: (mp: num
                   <span className="block text-[10px] font-bold text-slate-400">{powerEffect(pw)}</span>
                 </p>
               ))}
+              {inLeague && bannedInLeague(p.def.id) && (
+                <p data-testid="league-ban-party" className="mt-1 text-xs font-black text-rose-600">🚫 リーグでは つかえない</p>
+              )}
               {i === 0 && (
                 <p className="mt-1 text-[11px] font-black text-sky-600">せんとう</p>
               )}
@@ -514,6 +524,7 @@ export const PartyScreen: React.FC<{ onClose: () => void; onReleaseMp?: (mp: num
                 {displayNameFor(save, o)}
               </p>
               <p className="text-[10px] font-bold text-slate-500">Lv.{o.level}{shards ? `／${levelCapOf(def, shards)}` : ''}</p>
+              {inLeague && bannedInLeague(def.id) && <p className="text-xs font-black text-rose-600">🚫 リーグ</p>}
               {(o.shiny || o.hell || o.god || (o.powers ?? []).length > 0) && (
                 <p className="text-[10px] font-black text-amber-600 truncate" title={(o.powers ?? []).map(pw => `${powerLabel(pw)}（${powerEffect(pw)}）`).join('／')}>
                   {o.god && <span className="text-fuchsia-600">✦GOD </span>}
@@ -708,6 +719,7 @@ export const MapScreen: React.FC<{
                 : save.champion
                   ? 'チャンピオンの間へ。何度でも いどめる'
                   : `さいごの回廊へ ―― 四天王 ${save.leagueProgress} / 4人`}
+            {allBadges && <span className="block">🚫 伝説・幻の モンスターは つかえないよ</span>}
           </span>
         </button>
       </div>

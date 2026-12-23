@@ -10,7 +10,21 @@
  */
 
 import { ELITE_FOUR, CHAMPION } from './people';
-import type { FieldNpcDef, TownDef } from './adventureTypes';
+import type { BattleKind, FieldNpcDef, TownDef } from './adventureTypes';
+import { getLegend } from './legends';
+
+// ---- 伝説・幻は つかえない（2026-12-23 先生と決めた）。判定は ここの 1か所 ----
+/** ナンバーリーグの バトル（四天王・チャンピオン） */
+export const isLeagueBattle = (kind: BattleKind): boolean => kind === 'elite' || kind === 'champion';
+/** ナンバーリーグで つかえない モンスター（伝説・幻） */
+export const bannedInLeague = (defId: string): boolean => getLegend(defId) !== undefined;
+/** 手持ちに 伝説・幻が いる ときの ことば。いなければ null（いどめる） */
+export const leagueBanLines = (partyNames: readonly string[], hasOther: boolean): string[] | null =>
+  partyNames.length === 0 ? null : [
+    'ナンバーリーグでは、伝説・幻の モンスターは つかえないよ。',
+    `${partyNames.join('・')}を てもちから はずしてね。`,
+    hasOther ? 'ほかの なかまと いれかえて、もういちど いどもう！' : '町の 草むらで、ほかの なかまを つかまえてから また おいで。',
+  ];
 
 /** 回廊の長さ。1つの間ごとの間隔。 */
 const ROOM_GAP = 26;
@@ -43,7 +57,7 @@ export const LEAGUE_TOWN: TownDef = {
     'ナンバーリーグ ―― 地方じゅうの トレーナーが めざす 場所。',
     '重い扉が、ゆっくりと ひらいた。',
     '奥へ つづく 長い回廊。かべには 14の バッジの もようが きざまれている。',
-    'ここから先は、一本道だ。',
+    'ここから先は、一本道だ。伝説・幻の モンスターは つかえない。',
   ],
   masterTitle: 'チャンピオン',
   wildLevel: 0,
