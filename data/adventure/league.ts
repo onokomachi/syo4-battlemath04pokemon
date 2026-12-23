@@ -3,7 +3,7 @@
  *
  * 14個のバッジがそろうと入れる、専用のフィールド。
  * 細長い回廊に5つの間がならび、奥へ進むほど四天王が待っている。
- * 勝つと次の扉が開き、負けると入口へもどる(持ち物は失わない)。
+ * 5人に つづけて勝つと チャンピオン。負けると 1人目から（きまりは leagueRun.ts。持ち物は失わない）。
  *
  * 「後戻りできない一本道」にしているのは、ここだけ空気を変えるため。
  * ふだんの町は自由に行き来できるので、対比で緊張感が出る。
@@ -56,7 +56,8 @@ export const LEAGUE_TOWN: TownDef = {
   intro: [
     'ナンバーリーグ ―― 地方じゅうの トレーナーが めざす 場所。',
     '重い扉が、ゆっくりと ひらいた。',
-    '奥へ つづく 長い回廊。かべには 14の バッジの もようが きざまれている。',
+    '奥へ つづく 長い回廊。四天王と チャンピオンの 5人に、つづけて 勝たなければ ならない。',
+    'とちゅうで 負けたり、町へ もどったり すると 1人目から。かいふく所も ない。',
     'ここから先は、一本道だ。伝説・幻の モンスターは つかえない。',
   ],
   masterTitle: 'チャンピオン',
@@ -85,7 +86,7 @@ export const buildLeagueNpcs = (progress: number): FieldNpcDef[] => {
     });
   });
 
-  // チャンピオンは、いちど勝ったあとも同じ場所に立っている(何度でも挑める)
+  // チャンピオンは、勝ったあとも同じ場所に立っている(もう一度は 入り口から 5連戦)
   if (progress >= ELITE_FOUR.length) {
     npcs.push({
       id: 'league-champion',
@@ -149,11 +150,11 @@ export interface LeagueCorridorSpec {
  * progress は「倒した四天王の人数」。progress 人目までの扉が開き、
  * その先の扉は閉じたまま ―― という一本道になる。
  */
-export const leagueCorridor = (progress: number, champion: boolean): LeagueCorridorSpec => {
+export const leagueCorridor = (progress: number): LeagueCorridorSpec => {
   const rooms: LeagueRoom[] = LEAGUE_ROOM_COLORS.map((color, i) => ({
     z: roomZ(i),
     color,
-    cleared: i < ELITE_FOUR.length ? progress > i : champion,
+    cleared: progress > i,
   }));
   // 扉は四天王の間のうしろに1枚ずつ(チャンピオンの間のうしろには無い)
   const gates: LeagueGate[] = ELITE_FOUR.map((_, i) => ({
