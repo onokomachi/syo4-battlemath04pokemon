@@ -220,7 +220,8 @@ export function seriesFromKs(ctx: Ctx, scale: Scale, ks: number[]): Series {
 
 /** 折れ線グラフの データを つくる。ok を 満たす まで やりなおす */
 export function makeSeries(o: SeriesOpts = {}): Series {
-  for (let t = 0; t < 2000; t++) {
+  // 条件の きびしい 問題（kufuu-omit は 1回 約0.5%）でも つくれなくならない 回数。ふつうは 数回〜数百回で 決まる
+  for (let t = 0; t < 20000; t++) {
     const ctx = o.ctx ?? pick(CTXS);
     const scale = o.scale ?? pick(ctx.scales);
     const n = o.n ?? rnd(5, 7);

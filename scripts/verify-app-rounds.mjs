@@ -87,6 +87,24 @@ const dupNo = dexMod.MONSTER_DEX.length - new Set(dexMod.MONSTER_DEX.map((m) => 
 if (dupNo) { console.log(`✗ 図鑑番号が重なっている（${dupNo}件）`); fails++; }
 console.log(`  図鑑 ${dexMod.MONSTER_DEX.length} 体：番号は名簿どおり・絵はぜんぶある`);
 
+// アプリが使う CSS 変数が、紙（.app-paper）に ぜんぶ ある（足りないと 図形が 黒く ぬりつぶされる）
+{
+  const used = new Set();
+  const walk = (dir) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (/\.(tsx?|css)$/.test(e.name)) for (const m of fs.readFileSync(p, 'utf8').matchAll(/var\((--[a-zA-Z0-9-]+)/g)) used.add(m[1]);
+    }
+  };
+  walk(path.join(root, 'apps'));
+  const block = fs.readFileSync(path.join(root, 'index.html'), 'utf8').match(/\.app-paper\s*\{([^}]*)\}/)?.[1] ?? '';
+  const defined = new Set([...block.matchAll(/(--[a-zA-Z0-9-]+)\s*:/g)].map((m) => m[1]));
+  const missing = [...used].filter((v) => !defined.has(v));
+  if (missing.length || !used.size) { console.log(`✗ 紙（.app-paper）に定義の無い CSS 変数: ${missing.join(' ')}（index.html に足す）`); fails++; }
+  else console.log(`  アプリの CSS 変数 ${used.size} 個は、紙にぜんぶ定義してある`);
+}
+
 try { execFileSync('node', [path.join(root, 'scripts/sync-app-sources.mjs'), '--check'], { stdio: 'inherit' }); }
 catch { fails++; }
 
