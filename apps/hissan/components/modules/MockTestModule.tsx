@@ -16,7 +16,7 @@
  * まちがえた問題の「やり方」はテスト中には出さない。終わってから結果の画面で出す。
  * 表=知識技能100点 / 裏=思考判断表現50点。結果は学習のきろくに詳細つきで残す。
  */
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useRef } from 'react';
 import { motion } from 'motion/react';
 import { ChevronLeft, ClipboardCheck, Home, RotateCcw, Trophy, HelpCircle, Lightbulb, Dumbbell } from 'lucide-react';
 import { TEST_STEPS, TestProblem, TestStep, describeProblem, howTo, practiceModuleOf, OMOTE_MAX, URA_MAX, TOTAL_MAX } from '../../lib/testConfig';
@@ -88,7 +88,7 @@ export const MockTestModule: React.FC<Props> = ({ onExit, onPractice }) => {
   const reset = () => {
     setIndex(0);
     setResults({});
-    setMisses({});
+    setMisses({}); missCount.current = {};
     setGaveUp({});
     setRecorded(false);
     setPhase('RUN');
@@ -101,25 +101,30 @@ export const MockTestModule: React.FC<Props> = ({ onExit, onPractice }) => {
     setResults((r) => (index in r ? r : { ...r, [index]: perfect }));
   };
 
-  const advance = () => {
-    if (index < activeSteps.length - 1) setIndex((i) => i + 1);
+  /**
+   * 次の問題へ進む（at ＝ 進む前の 問題の 番号）。同じ 問題から 2回 進まない。
+   * 「2回まちがえて 自動で 進む」と「わからない」「つぎへ」が 重なっても 1問 とばさない。
+   */
+  const advanceFrom = (at: number) => {
+    if (at < activeSteps.length - 1) setIndex((i) => (i === at ? at + 1 : i));
     else setPhase('RESULT');
   };
+  const advance = () => advanceFrom(index);
 
   /** 2回まちがえたら×にして、つぎの問題へ。筆算はここを通さない（下を参照） */
   const MAX_MISS = 2;
+  const missCount = useRef<Record<number, number>>({});
   const onMiss = () => {
     const at = index;
-    setMisses((m) => {
-      const n = (m[at] ?? 0) + 1;
-      if (n >= MAX_MISS) {
-        // 先に×を確定させてから進める。順番を逆にすると、
-        // 進んだあとの index に対して×が付く
-        setResults((r) => (at in r ? r : { ...r, [at]: false }));
-        setTimeout(advance, 650);   // 「×」を見せてから切り替える
-      }
-      return { ...m, [at]: n };
-    });
+    // 数えるのも 進めるのも 更新関数の 外で（中で 進めると、すばやい 3回目で 1問 とんでしまう）
+    const n = (missCount.current[at] ?? 0) + 1;
+    missCount.current[at] = n;
+    setMisses((m) => ({ ...m, [at]: n }));
+    if (n === MAX_MISS) {
+      // 先に×を確定させてから進める（進んだあとの index に×が付かないように）
+      setResults((r) => (at in r ? r : { ...r, [at]: false }));
+      setTimeout(() => advanceFrom(at), 650);   // 「×」を見せてから切り替える
+    }
   };
 
   /** 「わからない」。分からない問題で止まらずに、テストを最後まで終えられるようにする */
