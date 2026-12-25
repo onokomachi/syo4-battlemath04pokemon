@@ -6,7 +6,7 @@
  * 問題は大問ごとに1回だけ生成し、小問はその問題を focus ちがいで解く。
  * 図と式は答えと独立に採点される（実物のテストの採点基準に合わせている）。
  */
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useRef } from 'react';
 import { motion } from 'motion/react';
 import { ChevronLeft, ClipboardCheck, Home, RotateCcw, Trophy, HelpCircle, Lightbulb, Dumbbell } from 'lucide-react';
 import { TEST_DAIMONS, TestProblem, TestDaimon, TestPart, describeProblem, OMOTE_MAX, TOTAL_MAX , howTo, practiceModuleOf, skillIdOf } from '../../lib/testConfig';
@@ -61,21 +61,26 @@ export const MockTestModule: React.FC<Props> = ({ onExit, onPractice }) => {
   const choose = (m: Mode) => {
     // 本番テストは実力を測る場面。ペア（1台を2人）のままなら、ここでソロに切り替える
     forceSolo();
-    setMode(m); setIndex(0); setResults({}); setMisses({}); setGaveUp({}); setRecorded(false); setPhase('RUN');
+    setMode(m); setIndex(0); setResults({}); setMisses({}); missCount.current = {}; setGaveUp({}); setRecorded(false); setPhase('RUN');
   };
   const restart = () => {
     forceSolo();
-    setSeed((s) => s + 1); setIndex(0); setResults({}); setMisses({}); setGaveUp({}); setRecorded(false); setPhase('RUN');
+    setSeed((s) => s + 1); setIndex(0); setResults({}); setMisses({}); missCount.current = {}; setGaveUp({}); setRecorded(false); setPhase('RUN');
   };
 
   const onResult = (perfect: boolean) => {
     setResults((r) => (index in r ? r : { ...r, [index]: perfect }));
   };
 
-  const advance = () => {
-    if (index < steps.length - 1) setIndex((i) => i + 1);
+  /**
+   * 次の問題へ進む（at ＝ 進む前の 問題の 番号）。同じ 問題から 2回 進まない。
+   * 「2回まちがえて 自動で 進む」と「わからない」「つぎへ」が 重なっても 1問 とばさない。
+   */
+  const advanceFrom = (at: number) => {
+    if (at < steps.length - 1) setIndex((i) => (i === at ? at + 1 : i));
     else setPhase('RESULT');
   };
+  const advance = () => advanceFrom(index);
 
   /**
    * 2回まちがえたら×にして、つぎの問題へ。
@@ -83,17 +88,18 @@ export const MockTestModule: React.FC<Props> = ({ onExit, onPractice }) => {
    * テストが最後まで終わらない（＝点数も出ず、記録も残らない）。
    */
   const MAX_MISS = 2;
+  const missCount = useRef<Record<number, number>>({});
   const onMiss = () => {
     const at = index;
-    setMisses((m) => {
-      const n = (m[at] ?? 0) + 1;
-      if (n >= MAX_MISS) {
-        // 先に×を確定させてから進める（進んだあとの index に×が付かないように）
-        setResults((r) => (at in r ? r : { ...r, [at]: false }));
-        setTimeout(advance, 650);   // 「×」を見せてから切り替える
-      }
-      return { ...m, [at]: n };
-    });
+    // 数えるのも 進めるのも 更新関数の 外で（中で 進めると、すばやい 3回目で 1問 とんでしまう）
+    const n = (missCount.current[at] ?? 0) + 1;
+    missCount.current[at] = n;
+    setMisses((m) => ({ ...m, [at]: n }));
+    if (n === MAX_MISS) {
+      // 先に×を確定させてから進める（進んだあとの index に×が付かないように）
+      setResults((r) => (at in r ? r : { ...r, [at]: false }));
+      setTimeout(() => advanceFrom(at), 650);   // 「×」を見せてから切り替える
+    }
   };
 
   /** 「わからない」。分からない問題で止まらずに、最後まで終えられるようにする */
