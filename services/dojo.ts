@@ -189,6 +189,7 @@ export async function fetchDojoToday(): Promise<DojoToday | null> {
   if (trialLedgerActive()) return trialDojoToday();   // 端末の台帳から（サーバは呼ばない）
   const s = getStudent();
   if (!s || !PORTAL.supabaseUrl || !PORTAL.supabaseKey) return null;
+  await flushPendingSync();   // いま解いた分も 数えてもらってから 読む（無ければ 通信0件）
   try {
     const res = await fetch(`${PORTAL.supabaseUrl}/rest/v1/rpc/sanmon_dojo_today`, {
       method: 'POST',
