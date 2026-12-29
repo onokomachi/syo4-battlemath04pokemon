@@ -163,7 +163,11 @@ const DojoScreen: React.FC<Props> = ({ townKey, townName, townStamina, commonSta
     if (playing?.review) setReviewDone((s) => new Set(s).add(playing.item.key));
     setPlaying(null);
     setResult(null);
-    // きょうの分を読みなおす（サーバが数えなおしていれば、さっきの分が入る）
+    reloadToday();
+  };
+
+  /** きょうの分を読みなおす（サーバが数えなおしていれば、さっきの分が入る。記録は まとめて送るので まだの分は 残す） */
+  const reloadToday = () => {
     void fetchDojoToday().then((td) => {
       if (!td) return;
       setToday(td);
@@ -198,8 +202,7 @@ const DojoScreen: React.FC<Props> = ({ townKey, townName, townStamina, commonSta
   if (testRun) {
     const exitTest = () => {
       setTestRun(null);
-      // きょうの分を読みなおす（サーバが数えなおしていれば、さっきの分が入る）
-      void fetchDojoToday().then((td) => { if (td) { setToday(td); setPending({}); } });
+      reloadToday();
     };
     const { Module } = testRun.def;
     return (

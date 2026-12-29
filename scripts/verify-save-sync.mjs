@@ -14,6 +14,8 @@
  *      （サーバのスタミナ集計 _sanmon_ev が 正解の label の「れんしゅう：」「ふくしゅう：」を見る）
  *   5. クラス対戦中は 記録の送信を ためる（holdLearningSync）：終わった・出た／画面を閉じた／通信の失敗／閉じて開きなおす の
  *      どれでも 1問も失わず、成功した送信の中で 同じ記録が 2回 出ない。長くても5分で送る
+ *   6. 記録の送信は 最初の未送信の1問から 約30秒で まとめて1回（あとの答えで のびない）・短い指定は 早まる・
+ *      画面を閉じるときは すぐ keepalive・失敗中は バックオフより 早く送らない
  */
 import esbuild from 'esbuild';
 import fs from 'node:fs';
@@ -59,7 +61,7 @@ const sent = [];   // 成功した sync_events の event_id（サーバに 届�
 globalThis.fetch = async (url, init) => {
   const fn = String(url).split('/rpc/')[1];
   const body = JSON.parse(init.body);
-  calls.push({ fn, body });
+  calls.push({ fn, body, keepalive: init.keepalive === true });
   if (fn === 'sanmon_save_put') return { ok: !failPut, status: failPut ? 504 : 200, json: async () => !failPut };
   if (fn === 'sync_events') {
     if (failSync) return { ok: false, status: 504, text: async () => 'x', json: async () => ({}) };
@@ -284,7 +286,7 @@ ok(puts().length >= afterFail + 1, '時間がたてば また送れる');
   // 送り直しの間に 次の対戦が 始まっても、やり直しは 止まらない
   failSync = true;
   const e = [add()];
-  await pass(3 * SEC);
+  await pass(37 * SEC);   // まとめ送り（約30秒）が 失敗するまで
   release = portal.holdLearningSync();
   failSync = false;
   await pass(60 * SEC);
@@ -312,6 +314,57 @@ ok(puts().length >= afterFail + 1, '時間がたてば また送れる');
 
   const all = [...a, ...b, ...c, ...d, ...e, ...f, ...g];
   ok(got(all) && new Set(sent).size === sent.length, `ぜんぶで ${all.length} 問：もれ0・二重0（届いた ${sent.length}）`);
+
+  // ---- 6. まとめ送りの 待ち時間 ----
+  const p = reload();
+  failSync = false;
+  const ask = () => add(p);
+  const step = (ms) => pass(ms);
+
+  // 最初の1問から 約30秒。あとの答えで のびない
+  let n0 = syncs();
+  const h = [];
+  for (let i = 0; i < 4; i++) { h.push(ask()); await step(5 * SEC); }
+  ok(syncs() === n0, '約20秒では まだ送らない');
+  for (let i = 0; i < 4; i++) { h.push(ask()); await step(4 * SEC); }
+  ok(syncs() === n0 + 1 && got(h.slice(0, 4)), `最初の1問から 約30秒で まとめて1回（${syncs() - n0}回）`);
+  await step(37 * SEC);
+  ok(got(h), '残りも 次のまとめで 届く');
+
+  // 短い指定（500ms）は 早まる
+  const i1 = [ask()];
+  p.syncLearningToPortal(500);
+  await step(1 * SEC);
+  ok(got(i1), '500ms の指定は すぐ送る');
+
+  // 画面を閉じる・かくれる：すぐ keepalive
+  const j = [ask()];
+  p.syncLearningToPortal(0);
+  await step(0);
+  ok(got(j) && calls.filter((c) => c.fn === 'sync_events').at(-1).keepalive, '閉じるときは すぐ keepalive で送る');
+
+  // 予約ずみの送信は 対戦が 始まると ためる
+  const k = [ask()];
+  let release6 = p.holdLearningSync();
+  await step(40 * SEC);
+  ok(!got(k), '対戦の前に 予約した分も ためる');
+  release6();
+  await step(3 * SEC);
+  ok(got(k), '対戦が終われば 送る');
+
+  // 失敗中は、短い指定でも バックオフより 早く送らない
+  failSync = true;
+  const m = [ask()];
+  n0 = syncs();
+  for (let i = 0; i < 80 && syncs() === n0; i++) await step(500);
+  ok(syncs() === n0 + 1, 'まとめ送りが 1回 失敗した');
+  failSync = false;
+  m.push(ask());
+  p.syncLearningToPortal(500);
+  await step(2 * SEC);
+  ok(syncs() === n0 + 1, '失敗のあと：新しい答え・500ms の指定でも バックオフより 早く送らない');
+  await step(10 * SEC);
+  ok(got(m) && new Set(sent).size === sent.length, 'バックオフのあとに まとめて届く（二重0）');
 }
 
 if (fails) { console.log(`\n${fails} 件 失敗`); process.exit(1); }

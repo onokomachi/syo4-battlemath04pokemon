@@ -16,7 +16,7 @@
  *   **kit の createSyncedStorage・my_skill_state・sanmon_dojo_today など サーバとの やりとりは 一切 しない**。
  *   スタミナは 本番と同じ たまり方（1日1項目5まで・熟達後は半分・50まで）で その町の台帳に入る。本番テストは スタミナに ならない。
  */
-import { createSyncedStorage, getStudent, isTrial, fetchMyProgress, type MySkillRow } from 'learning-app-kit/sync';
+import { createSyncedStorage, flushPendingSync, getStudent, isTrial, fetchMyProgress, type MySkillRow } from 'learning-app-kit/sync';
 import { SANMON_UNITS } from 'learning-app-kit/sanmon';
 import { CATALOGS } from 'learning-app-kit/catalog';
 import { scheduleAfterResult, type ReviewState } from 'learning-app-kit/review';
@@ -241,45 +241,27 @@ const storages = new Map<string, ReturnType<typeof createSyncedStorage>>();
 function storageOf(app: string) {
   let s = storages.get(app);
   if (!s) {
-    s = createSyncedStorage({
-      appId: app, supabaseUrl: PORTAL.supabaseUrl, supabaseKey: PORTAL.supabaseKey,
-      onSync: () => { syncedAt = Date.now(); syncListeners.forEach((f) => f()); },
-    });
+    s = createSyncedStorage({ appId: app, supabaseUrl: PORTAL.supabaseUrl, supabaseKey: PORTAL.supabaseKey });
     storages.set(app, s);
   }
   return s;
 }
 
-/* 道場の記録が サーバに 届いたかを 待つ（とじた あと・地図を開いた あとの 町の読みなおしは、送り終わってから。services/statusRefresh.ts） */
-/** kit の createSyncedStorage は 最後に書いてから 3秒後に 送る */
-const DOJO_SEND_DEBOUNCE_MS = 3000;
-/** 送り終わりの 知らせが 来ないときも（到達状況が 変わらない など）、ここまでで あきらめて 読む */
+/* 道場の記録を 送り終えてから 町を読みなおす（とじた あと・地図を開いた あと。services/statusRefresh.ts）。
+   kit は まとめて送る（約30秒）ので、ここでは すぐ送らせて 待つ */
 const DOJO_SEND_WAIT_MS = 8000;
-let wroteAt = 0;
-let settledWrite = 0;
-let syncedAt = 0;
-const syncListeners = new Set<() => void>();
+let writes = 0;
+let settledWrites = 0;
 
 /** 学級の子が 道場で解いた記録で まだ 確かめていないものが あれば、送り終わる（長くても8秒）まで 待って true。無ければ すぐ false */
-export function dojoSendSettled(): Promise<boolean> {
-  const mine = wroteAt;
-  if (mine <= settledWrite) return Promise.resolve(false);
-  return new Promise((resolve) => {
-    let done = false;
-    const finish = () => {
-      if (done) return;
-      done = true;
-      clearTimeout(limit);
-      syncListeners.delete(check);
-      settledWrite = Math.max(settledWrite, mine);
-      // 1問ごとの記録（learning_event）も 同じときに 送っている。少しだけ あとに読む
-      setTimeout(() => resolve(true), 1000);
-    };
-    const check = () => { if (syncedAt >= mine + DOJO_SEND_DEBOUNCE_MS - 100) finish(); };
-    const limit = setTimeout(finish, Math.max(0, mine + DOJO_SEND_WAIT_MS - Date.now()));
-    syncListeners.add(check);
-    check();
-  });
+export async function dojoSendSettled(): Promise<boolean> {
+  const mine = writes;
+  if (mine <= settledWrites) return false;
+  await flushPendingSync(DOJO_SEND_WAIT_MS);
+  settledWrites = Math.max(settledWrites, mine);
+  // 少しだけ あとに読む
+  await new Promise((r) => setTimeout(r, 1000));
+  return true;
 }
 
 /** 端末だけモード（おためし・体験）の道場の記録。kit の createSyncedStorage を通さず localStorage に直接（bm_ ではじまる＝'trial' のセーブに入る） */
@@ -310,7 +292,7 @@ function writeState(app: string, st: DojoState) {
     return;
   }
   // zustand の persist と同じ形（kit の parseSyncable が state を読む）
-  wroteAt = Date.now();
+  writes += 1;
   void storageOf(app).setItem(stateKey(app), JSON.stringify({ state: st, version: 0 }));
 }
 
@@ -371,7 +353,7 @@ export function dojoTodaySkillCount(app: string, skillId: string): number {
 
 /**
  * ふくしゅうの時期が来ている項目（サーバの記録＝単元アプリでも道場でも、いちばん最近の予定）。
- * 道場で解いた分は 端末の予定を優先する（サーバに届くまで 数秒かかるため）。
+ * 道場で解いた分は 端末の予定を優先する（サーバに届くまで 少し かかるため）。
  */
 export function dueItems(items: readonly DojoItem[], rows: readonly MySkillRow[], now = Date.now()): DojoItem[] {
   const out: Array<{ it: DojoItem; due: number }> = [];
