@@ -67,6 +67,12 @@ export function toLogs(): LogLike[] {
 }
 
 let timer: ReturnType<typeof setTimeout> | null = null;
+/** 予約している送信の時刻 */
+let timerAt = 0;
+/** 失敗がつづいているあいだは、この時刻より前に送らない */
+let retryAt = 0;
+/** ふだんは 最初の未送信の1問から 約30秒で まとめて送る（2026-12-29。無料枠の CPU を へらす。kit の道場の記録も同じ） */
+const SYNC_BATCH_MS = 30_000;
 /** 記録の送信が つづけて失敗した回数（504 など）。成功したら 0 */
 let syncFails = 0;
 /** 失敗したときの やり直し：5秒 → 10 → 20 … 最大2分（ばらつきつき。いっせいに やり直さない。docs/PORTAL.md） */
@@ -90,6 +96,8 @@ function clearHeld(): void {
 /** 送信を ためはじめる。返り値を呼ぶと やめて、ためた分を 送る */
 export function holdLearningSync(): () => void {
   holds += 1;
+  // 予約ずみの送信も ためる（失敗の やり直しは そのまま）
+  if (timer && syncFails === 0) { cancelSync(); deferSync(); }
   let released = false;
   return () => {
     if (released) return;
@@ -102,46 +110,61 @@ export function holdLearningSync(): () => void {
   };
 }
 
-/** まだ送っていない記録を送る（少しまとめてから）。失敗しても間をのばして送り直す（kit の記録の送信は 成功したところまでを 端末が覚えている） */
-export function syncLearningToPortal(wait = 2000): void {
+function deferSync(): void {
+  heldPending = true;
+  if (!holdTimer) holdTimer = setTimeout(() => { holdTimer = null; if (heldPending) { heldPending = false; scheduleSync(500); } }, SYNC_HOLD_MAX_MS);
+}
+
+/** まだ送っていない記録を送る（まとめてから）。失敗しても間をのばして送り直す（kit の記録の送信は 成功したところまでを 端末が覚えている） */
+export function syncLearningToPortal(wait = SYNC_BATCH_MS): void {
   if (!isPortalConfigured) return;
   // おためし（学級コードなし）は送らない。kit は名乗っていない端末の記録も「端末のもの」として送り、
   // あとで学級コードを入れたときに その子の記録に まとめる（claim_device）ので、送ると「記録が残らない」約束がやぶれる。
   // おためしの記録は おためしのセーブ（services/saveProfile.ts）の中にだけ残る
   if (!getStudent()) return;
-  if (wait !== 0 && holds > 0) {
-    heldPending = true;
-    if (!holdTimer) holdTimer = setTimeout(() => { holdTimer = null; if (heldPending) { heldPending = false; scheduleSync(500); } }, SYNC_HOLD_MAX_MS);
-    return;
-  }
+  if (wait !== 0 && holds > 0) { deferSync(); return; }
   if (wait === 0) clearHeld();
   scheduleSync(wait);
 }
 
-/** 送るのを 予約する（失敗の やり直しは ためている間も ここを通る） */
-function scheduleSync(wait: number): void {
-  if (!getStudent()) return;
-  // 失敗がつづいているあいだは、記録がふえるたびに送らず、バックオフの間かくを まもる（wait が 0 の「画面を閉じる」ときは すぐ送る）
-  const w = wait === 0 ? 0 : Math.max(jitter(wait), syncFails > 0 ? backoffDelay(syncFails - 1, SYNC_RETRY_BASE_MS, SYNC_RETRY_CAP_MS) : 0);
-  if (timer) clearTimeout(timer);
+function cancelSync(): void {
+  if (timer) { clearTimeout(timer); timer = null; }
+}
+function armSync(at: number): void {
+  cancelSync();
+  timerAt = at;
   timer = setTimeout(() => {
     timer = null;
     void sendNow();
-  }, w);
+  }, Math.max(0, at - Date.now()));
 }
 
-async function sendNow(): Promise<void> {
+/** 送るのを 予約する。早い予定があれば のばさない。wait=0（画面を閉じる・かくれる）は いま すぐ */
+function scheduleSync(wait: number): void {
+  if (!getStudent()) return;
+  if (wait === 0) { cancelSync(); void sendNow(true); return; }
+  // 失敗がつづいているあいだは、記録がふえても バックオフの時刻より 早く送らない
+  const now = Date.now();
+  const floor = syncFails > 0 ? retryAt : 0;
+  const at = Math.max(now + jitter(wait), floor);
+  if (timer && timerAt >= floor && timerAt <= Math.max(now + wait * 1.2, at)) return;
+  armSync(at);
+}
+
+/** keepalive は 画面を閉じても 送りきるため（本文が大きいときは kit が付けない） */
+async function sendNow(keepalive = false): Promise<void> {
   let ok = false;
-  try { ok = (await flushEvents(PUSH, toLogs())).ok; } catch { ok = false; }
+  try { ok = (await flushEvents(PUSH, toLogs(), { keepalive })).ok; } catch { ok = false; }
   if (ok) { syncFails = 0; return; }
   syncFails += 1;
-  scheduleSync(SYNC_RETRY_BASE_MS);
+  retryAt = Date.now() + Math.max(jitter(SYNC_RETRY_BASE_MS), backoffDelay(syncFails - 1, SYNC_RETRY_BASE_MS, SYNC_RETRY_CAP_MS));
+  if (getStudent()) armSync(retryAt);
 }
 
 /** いま すぐ送って、終わるのを 待つ（れんしゅう・テストの あとで スタミナを読む前。失敗したら あとで送り直す） */
 export async function syncLearningNow(): Promise<void> {
   if (!isPortalConfigured || !getStudent()) return;
-  if (timer) { clearTimeout(timer); timer = null; }
+  cancelSync();
   clearHeld();
   await sendNow();
 }
