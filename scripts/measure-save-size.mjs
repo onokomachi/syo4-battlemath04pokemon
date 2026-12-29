@@ -98,8 +98,8 @@ const v2 = JSON.stringify({ savedAt: Date.now(), v: 2, keys: plain, gz: gzRest.t
 const v2all = JSON.stringify({ savedAt: Date.now(), v: 2, keys: {}, gz: gz(JSON.stringify(keys)).toString('base64') });
 console.log('');
 console.log(`いま（keys に全部・そのまま）          ${fmt(Buffer.byteLength(now))}   ← サーバの CHECK（pg_column_size < 1,000,000）に かかる大きさ`);
-console.log(`新（bm_adventure_v1 だけ そのまま・のこりを gzip） ${fmt(Buffer.byteLength(v2))}   ← サーバがモンスターのレベルを読むので この1つは 圧縮できない`);
-console.log(`（参考）ぜんぶ gzip                    ${fmt(Buffer.byteLength(v2all))}   ← サーバが sanmon_save を読む関数を直せたら`);
+console.log(`前の形（bm_adventure_v1 だけ そのまま・のこりを gzip） ${fmt(Buffer.byteLength(v2))}   ← 古いサーバ（create2 が無い）のときだけ`);
+console.log(`いまの形（ぜんぶ gzip。2026-12-29〜）    ${fmt(Buffer.byteLength(v2all))}`);
 // 除いてよいもの（作りなおせる／サーバにもあるもの）
 const drop = (names) => Object.fromEntries(Object.entries(rest).filter(([k]) => !names.some((n) => (n instanceof RegExp ? n.test(k) : n === k))));
 const lean = drop([/^bm_dojo_[a-z0-9]+$/]);

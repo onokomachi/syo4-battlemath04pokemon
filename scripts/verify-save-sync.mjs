@@ -4,13 +4,16 @@
  *   node scripts/verify-save-sync.mjs
  *
  * 見るもの：
- *   1. セーブの形 v2（gzip＋base64）：bm_adventure_v1 だけが ふつうの文字列のまま keys に残る（サーバのクラス対戦が読むため）／
- *      ほどくと 元どおり／v1（古い形）も読める／CompressionStream が無い端末は v1 で送る／ほどけない端末は null（セーブをこわさない）
+ *   1. セーブの形 v2（gzip＋base64）：bm_adventure_v1 も gz に入り keys は空（2026-12-29〜。クラス対戦は create2/join2 でレベルを直接わたす）／
+ *      ほどくと 元どおり／v1・前の形（keys に bm_adventure_v1＋gz）も読める／古いサーバ向けに keys に残せる（keepAdventurePlain）／
+ *      CompressionStream が無い端末は v1 で送る／ほどけない端末は null（セーブをこわさない）
  *   2. 道場の1問ごとの記録は きょうの分・最新50件だけに（mastery・review は そのまま）
  *   3. 区切り（checkpoint）で送る：2分あける・あいていなければ あいたとき1回・保険（plain）は5分・force は あけない・
  *      同じ中身は 送らない・失敗したら バックオフ（15秒〜）
  *   4. 記録の問題文：正解は「れんしゅう：」のはじめだけ・まちがい・とちゅうでやめたは 問題文つき・テストは そのまま
  *      （サーバのスタミナ集計 _sanmon_ev が 正解の label の「れんしゅう：」「ふくしゅう：」を見る）
+ *   5. クラス対戦中は 記録の送信を ためる（holdLearningSync）：終わった・出た／画面を閉じた／通信の失敗／閉じて開きなおす の
+ *      どれでも 1問も失わず、成功した送信の中で 同じ記録が 2回 出ない。長くても5分で送る
  */
 import esbuild from 'esbuild';
 import fs from 'node:fs';
@@ -51,11 +54,18 @@ const runTimers = async () => { // いま来た時刻のタイマーを 動か�
 };
 const calls = [];
 let failPut = false;
+let failSync = false;
+const sent = [];   // 成功した sync_events の event_id（サーバに 届いたもの）
 globalThis.fetch = async (url, init) => {
   const fn = String(url).split('/rpc/')[1];
   const body = JSON.parse(init.body);
   calls.push({ fn, body });
   if (fn === 'sanmon_save_put') return { ok: !failPut, status: failPut ? 504 : 200, json: async () => !failPut };
+  if (fn === 'sync_events') {
+    if (failSync) return { ok: false, status: 504, text: async () => 'x', json: async () => ({}) };
+    sent.push(...body.p_events.map((e) => e.event_id));
+    return { ok: true, status: 200, text: async () => String(body.p_events.length), json: async () => body.p_events.length };
+  }
   return { ok: true, status: 200, json: async () => ({}) };
 };
 
@@ -64,8 +74,10 @@ esbuild.buildSync({
   entryPoints: [path.join(root, 'services/portal.ts')], bundle: true, format: 'cjs', platform: 'node', outfile: out, logLevel: 'error',
   define: { 'import.meta.env': '{"VITE_SUPABASE_URL":"https://x.test","VITE_SUPABASE_PUBLISHABLE_KEY":"k"}', 'import.meta': '{"env":{"VITE_SUPABASE_URL":"https://x.test","VITE_SUPABASE_PUBLISHABLE_KEY":"k"}}' },
 });
+const bundled = fs.readFileSync(out);
 const portal = req(out);
-fs.rmSync(out, { force: true });
+/** ページを 開きなおした ときの 新しい モジュール（ためた状態は 消え、端末の 記録と 送ったしるしは 残る） */
+const reload = () => { delete req.cache[out]; fs.writeFileSync(out, bundled); const m = req(out); fs.rmSync(out, { force: true }); return m; };
 
 let fails = 0;
 const ok = (c, m) => { if (!c) { console.log(`✗ ${m}`); fails++; } };
@@ -76,10 +88,16 @@ const big = JSON.stringify(Array.from({ length: 400 }, (_, i) => ({ i, text: `�
 const data = { bm_adventure_v1: adventure, fb_skill_mastery_v1: big, bm_srs_items: big, battleMathLearningRecords: big };
 const v2 = await portal.packSave(123, data);
 ok(v2.v === 2 && typeof v2.gz === 'string' && v2.gz.length > 0, 'packSave：v2（gz）で送る');
-ok(Object.keys(v2.keys).join() === 'bm_adventure_v1' && v2.keys.bm_adventure_v1 === adventure, 'packSave：bm_adventure_v1 だけ ふつうの文字列で keys に残る（クラス対戦がサーバで読む）');
+ok(Object.keys(v2.keys).length === 0, 'packSave：bm_adventure_v1 も gz に入る（keys は空）');
 ok(JSON.stringify(v2).length < JSON.stringify({ savedAt: 123, keys: data }).length / 3, `packSave：小さくなる（${JSON.stringify(v2).length} < ${JSON.stringify({ keys: data }).length}）`);
 const back = await portal.unpackSave(v2);
-ok(back && JSON.stringify(back) === JSON.stringify(Object.fromEntries(Object.entries(data).sort(([a], [b]) => (a === 'bm_adventure_v1' ? -1 : b === 'bm_adventure_v1' ? 1 : 0)))) || (back && Object.keys(data).every((k) => back[k] === data[k]) && Object.keys(back).length === Object.keys(data).length), 'unpackSave：ほどくと 元どおり');
+ok(back && Object.keys(data).every((k) => back[k] === data[k]) && Object.keys(back).length === Object.keys(data).length, 'unpackSave：ほどくと 元どおり');
+{
+  // 前の形（keys に bm_adventure_v1＋のこりは gz）で サーバに ある セーブも 読める
+  const rest = await portal.packSave(1, { bm_srs_items: big });
+  const prevForm = await portal.unpackSave({ keys: { bm_adventure_v1: adventure }, gz: rest.gz });
+  ok(prevForm && prevForm.bm_adventure_v1 === adventure && prevForm.bm_srs_items === big, 'unpackSave：前の形（keys＋gz）も 読める');
+}
 const v1 = await portal.unpackSave({ keys: data });
 ok(v1 && Object.keys(data).every((k) => v1[k] === data[k]), 'unpackSave：古い形（v1。gz なし）も 読める');
 {
@@ -191,6 +209,110 @@ failPut = false; now += 30 * 1000 + 1;
 for (const t of [...timers]) timers.splice(timers.indexOf(t), 1);
 portal.requestSaveCheckpoint(); await runTimers(); await settle();
 ok(puts().length >= afterFail + 1, '時間がたてば また送れる');
+
+// ---- 古いサーバ（sanmon_pduel_create2 が無い）：bm_adventure_v1 を keys に残して 送りなおす ----
+{
+  failPut = false; now += 20 * MIN;
+  const before = puts().length;
+  await portal.pushSave({ force: true });
+  const n1 = puts().length;
+  portal.keepAdventurePlain();
+  await portal.pushSave({ force: true });
+  ok(puts().length === n1 + 1 && n1 >= before, '古いサーバ向け：中身が同じでも 形をかえて 送りなおす');
+  const last = puts().at(-1).body.p_data;
+  ok(last.keys.bm_adventure_v1 === mem.get('bm_adventure_v1') && last.gz, '古いサーバ向け：keys に bm_adventure_v1 が ふつうの文字列で入る');
+}
+
+// ---- 5. クラス対戦中は 記録の送信を ためる ----
+{
+  for (const t of [...timers]) timers.splice(timers.indexOf(t), 1);
+  const SEC = 1000;
+  const logs = [];
+  let seq = 0;
+  const add = (p = portal) => {
+    seq += 1; now += SEC;
+    logs.unshift({ id: `h${seq}`, ts: now, mode: 'speed', subTopic: '÷1けた', question: '{8} ÷ 2 = □', userAnswer: '4', correct: true });
+    mem.set('fb_problem_logs_v1', JSON.stringify(logs));
+    p.syncLearningToPortal();
+    return `h${seq}`;
+  };
+  const syncs = () => calls.filter((c) => c.fn === 'sync_events').length;
+  const pass = async (ms) => { now += ms; await runTimers(); await settle(); };
+  const got = (ids) => ids.every((i) => sent.includes(i));
+  mem.delete('fb_test_records_v1'); mem.set('fb_problem_logs_v1', '[]'); mem.delete('lak_sent_ts_sanmon'); sent.length = 0;
+
+  // 終わったとき
+  let release = portal.holdLearningSync();
+  const a = [add(), add(), add()];
+  await pass(30 * SEC);
+  ok(syncs() === 0, '対戦中は 送らない');
+  release(); release();
+  await pass(3 * SEC);
+  ok(syncs() === 1 && got(a), `対戦が 終わったら まとめて1回で送る（${syncs()}回）`);
+
+  // 画面を閉じる・かくれる（wait=0）
+  release = portal.holdLearningSync();
+  const b = [add(), add()];
+  portal.syncLearningToPortal(0);
+  await pass(0);
+  ok(got(b), '画面を閉じる・かくれるときは ためていても すぐ送る');
+  release();
+
+  // 長くても5分
+  release = portal.holdLearningSync();
+  const c = [add()];
+  await pass(4 * 60 * SEC);
+  ok(!got(c), '4分では まだ送らない');
+  await pass(61 * SEC); await pass(2 * SEC);
+  ok(got(c), '対戦が 長くても 5分で送る');
+  release();
+
+  // 出たとき（途中で部屋を出る＝release）に 通信が失敗 → バックオフで 送り直して 失わない
+  release = portal.holdLearningSync();
+  const d = [add(), add()];
+  failSync = true;
+  release();
+  await pass(3 * SEC);
+  ok(!got(d), '通信の失敗：まだ 届いていない');
+  const n = syncs();
+  await pass(1 * SEC);
+  ok(syncs() === n, '失敗のあと すぐは 送りなおさない（バックオフ）');
+  failSync = false;
+  await pass(20 * SEC);
+  ok(got(d), '通信が もどれば 送り直して 届く');
+
+  // 送り直しの間に 次の対戦が 始まっても、やり直しは 止まらない
+  failSync = true;
+  const e = [add()];
+  await pass(3 * SEC);
+  release = portal.holdLearningSync();
+  failSync = false;
+  await pass(60 * SEC);
+  ok(got(e), '失敗の やり直しは ためている間も 進む');
+  release();
+
+  // ためたまま ページを閉じた（送れなかった）→ 開きなおすと 送る
+  portal.holdLearningSync();
+  const f = [add(), add()];
+  failSync = true;
+  portal.syncLearningToPortal(0);   // 閉じるときの送信は 失敗
+  await pass(0);
+  for (const t of [...timers]) timers.splice(timers.indexOf(t), 1);   // ページが なくなる
+  failSync = false;
+  const again = reload();
+  again.syncLearningToPortal(500);
+  await pass(5 * SEC);
+  ok(got(f), '閉じて 開きなおしても 失わない（端末の記録から 送る）');
+
+  // 「待つ」送り（れんしゅう・テストの あと）
+  const g = [add(again)];
+  await again.syncLearningNow();
+  ok(got(g), 'syncLearningNow：待つと 届いている');
+  for (const t of [...timers]) timers.splice(timers.indexOf(t), 1);
+
+  const all = [...a, ...b, ...c, ...d, ...e, ...f, ...g];
+  ok(got(all) && new Set(sent).size === sent.length, `ぜんぶで ${all.length} 問：もれ0・二重0（届いた ${sent.length}）`);
+}
 
 if (fails) { console.log(`\n${fails} 件 失敗`); process.exit(1); }
 console.log('セーブの送りかた・記録の問題文: すべて OK');

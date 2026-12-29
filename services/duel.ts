@@ -94,6 +94,8 @@ export interface DuelLobby {
 
 /** 通信の失敗（つながらない・時間切れ）。サーバが「だめ」と返したもの（スタミナ・へやが しまった など）とは分ける */
 export class NetworkError extends Error {}
+/** サーバに その関数が 無い（404。SQL を まだ流していない・戻した） */
+export class MissingFunctionError extends Error {}
 
 /** 1回の問い合わせの 時間の上限（遅い Wi‑Fi でも 返事を待ちつづけて 止まって見えないように。2026-11-19） */
 const RPC_TIMEOUT_MS = 8000;
@@ -125,6 +127,7 @@ async function rpc<T>(fn: string, body: Record<string, unknown>, timeoutMs = RPC
     try { message = (JSON.parse(text) as { message?: string }).message ?? text; } catch { /* そのまま */ }
     // サーバが いそがしい（5xx）ときも 通信の失敗と同じく もう一度 ためせる
     if (res.status >= 500) throw new NetworkError(message || `HTTP ${res.status}`);
+    if (res.status === 404) throw new MissingFunctionError(message || `HTTP ${res.status}`);
     throw new Error(message || `HTTP ${res.status}`);
   }
   return JSON.parse(text) as T;
@@ -161,11 +164,39 @@ export const duelApi = {
     rpc<DuelView>('sanmon_pduel_create', { p_student_id: studentId, p_uids: uids, p_size: size }),
   joinParty: (studentId: string, duelId: string, uids: string[]) =>
     rpc<DuelView>('sanmon_pduel_join', { p_student_id: studentId, p_duel_id: duelId, p_uids: uids }),
+  /** 2026-12-29〜：セーブを読まずに、uid・種類・レベルを そのまま 送る */
+  createParty2: (studentId: string, party: PartyPick[], size: number) =>
+    rpc<DuelView>('sanmon_pduel_create2', { p_student_id: studentId, p_party: party, p_size: size }),
+  joinParty2: (studentId: string, duelId: string, party: PartyPick[]) =>
+    rpc<DuelView>('sanmon_pduel_join2', { p_student_id: studentId, p_duel_id: duelId, p_party: party }),
   answerParty: (studentId: string, duelId: string, round: number, correct: boolean, ms: number) =>
     rpc<DuelView>('sanmon_pduel_answer', { p_student_id: studentId, p_duel_id: duelId, p_round: round, p_correct: correct, p_ms: Math.round(ms) }),
   leave: (studentId: string, duelId: string) =>
     rpc<DuelView>('sanmon_duel_leave', { p_student_id: studentId, p_duel_id: duelId }),
 };
+
+/** つれていく 1匹（サーバの sanmon_pduel_create2／join2 の p_party） */
+export interface PartyPick { uid: string; defId: string; level: number }
+
+/** create2／join2 が 無いサーバ（このページの中で）。一度 分かったら 前の道を使う */
+let oldServer = false;
+
+/** 新しい関数を使い、無ければ 前の道（beforeOld で セーブを送ってから uid だけ 送る） */
+async function enter<T>(next: () => Promise<T>, old: () => Promise<T>, beforeOld: () => Promise<unknown>): Promise<T> {
+  if (!oldServer) {
+    try { return await next(); } catch (e) {
+      if (!(e instanceof MissingFunctionError)) throw e;
+      oldServer = true;
+    }
+  }
+  await beforeOld();
+  return old();
+}
+
+export const createRoom = (studentId: string, party: PartyPick[], size: number, beforeOld: () => Promise<unknown>) =>
+  enter(() => duelApi.createParty2(studentId, party, size), () => duelApi.createParty(studentId, party.map((p) => p.uid), size), beforeOld);
+export const joinRoom = (studentId: string, duelId: string, party: PartyPick[], beforeOld: () => Promise<unknown>) =>
+  enter(() => duelApi.joinParty2(studentId, duelId, party), () => duelApi.joinParty(studentId, duelId, party.map((p) => p.uid)), beforeOld);
 
 let client: RealtimeClient | null = null;
 function realtime(): RealtimeClient | null {

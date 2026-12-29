@@ -82,6 +82,8 @@ interface Props {
   stamina?: { common: number; towns: Record<string, number>; costOf?: (townKey: string | null) => number; noCommon?: boolean };
   /** スタミナ道場を とじたとき（スタミナを読みなおす） */
   onStaminaChanged?: () => void;
+  /** 地図を開いた（まだ ひらいていない町が あれば、町の条件を 静かに 読みなおす。地図は 待たずに 開く） */
+  onOpenMap?: () => void;
 }
 
 type Overlay = 'none' | 'dex' | 'party' | 'map' | 'shop' | 'card' | 'save' | 'gacha' | 'dojo';
@@ -98,7 +100,7 @@ interface Dialogue {
 const BOSS_WILD_RATE = 0.1;
 
 const AdventureMode: React.FC<Props> = ({
-  onExit, lockedUnits, unitProgress, mathPoints, onAddMathPoints, onSpendMathPoints, defaultName, onRequestBattle, appMastery, stamina, onStaminaChanged,
+  onExit, lockedUnits, unitProgress, mathPoints, onAddMathPoints, onSpendMathPoints, defaultName, onRequestBattle, appMastery, stamina, onStaminaChanged, onOpenMap,
 }) => {
   const save = useAdventureStore(s => s.save);
   const store = useAdventureStore();
@@ -1548,7 +1550,7 @@ const AdventureMode: React.FC<Props> = ({
           </button>
           {([
             ['💾 セーブ', () => setOverlay('save')],
-            ['🗺 マップ', () => setOverlay('map')],
+            ['🗺 マップ', () => { setOverlay('map'); onOpenMap?.(); }],
             ['📕 ずかん', () => setOverlay('dex')],
             ['🐾 てもち', () => setOverlay('party')],
             ['🪪 カード', () => setOverlay('card')],
