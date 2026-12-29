@@ -72,6 +72,36 @@ let syncFails = 0;
 /** 失敗したときの やり直し：5秒 → 10 → 20 … 最大2分（ばらつきつき。いっせいに やり直さない。docs/PORTAL.md） */
 const SYNC_RETRY_BASE_MS = 5000;
 const SYNC_RETRY_CAP_MS = 120_000;
+
+/**
+ * クラス対戦のあいだは 記録の送信を ためる（2026-12-29。対戦の通信を へらす。docs/PORTAL.md）。
+ * 終わった・出たとき（holdLearningSync の返り値を呼ぶ）・画面を閉じる／かくれるとき（wait=0）・長くても5分で まとめて送る。
+ * 記録は 端末に あるので（直近500件）、送れるまで なくならない。サーバは 同じ記録を 2回数えない（event_id）。
+ */
+const SYNC_HOLD_MAX_MS = 5 * 60_000;
+let holds = 0;
+let heldPending = false;
+let holdTimer: ReturnType<typeof setTimeout> | null = null;
+function clearHeld(): void {
+  heldPending = false;
+  if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
+}
+
+/** 送信を ためはじめる。返り値を呼ぶと やめて、ためた分を 送る */
+export function holdLearningSync(): () => void {
+  holds += 1;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    holds -= 1;
+    if (holds > 0) return;
+    const had = heldPending;
+    clearHeld();
+    if (had) scheduleSync(1000);
+  };
+}
+
 /** まだ送っていない記録を送る（少しまとめてから）。失敗しても間をのばして送り直す（kit の記録の送信は 成功したところまでを 端末が覚えている） */
 export function syncLearningToPortal(wait = 2000): void {
   if (!isPortalConfigured) return;
@@ -79,17 +109,41 @@ export function syncLearningToPortal(wait = 2000): void {
   // あとで学級コードを入れたときに その子の記録に まとめる（claim_device）ので、送ると「記録が残らない」約束がやぶれる。
   // おためしの記録は おためしのセーブ（services/saveProfile.ts）の中にだけ残る
   if (!getStudent()) return;
+  if (wait !== 0 && holds > 0) {
+    heldPending = true;
+    if (!holdTimer) holdTimer = setTimeout(() => { holdTimer = null; if (heldPending) { heldPending = false; scheduleSync(500); } }, SYNC_HOLD_MAX_MS);
+    return;
+  }
+  if (wait === 0) clearHeld();
+  scheduleSync(wait);
+}
+
+/** 送るのを 予約する（失敗の やり直しは ためている間も ここを通る） */
+function scheduleSync(wait: number): void {
+  if (!getStudent()) return;
   // 失敗がつづいているあいだは、記録がふえるたびに送らず、バックオフの間かくを まもる（wait が 0 の「画面を閉じる」ときは すぐ送る）
   const w = wait === 0 ? 0 : Math.max(jitter(wait), syncFails > 0 ? backoffDelay(syncFails - 1, SYNC_RETRY_BASE_MS, SYNC_RETRY_CAP_MS) : 0);
   if (timer) clearTimeout(timer);
   timer = setTimeout(() => {
     timer = null;
-    void flushEvents(PUSH, toLogs()).then((r) => {
-      if (r.ok) { syncFails = 0; return; }
-      syncFails += 1;
-      syncLearningToPortal(SYNC_RETRY_BASE_MS);
-    }, () => { syncFails += 1; syncLearningToPortal(SYNC_RETRY_BASE_MS); });
+    void sendNow();
   }, w);
+}
+
+async function sendNow(): Promise<void> {
+  let ok = false;
+  try { ok = (await flushEvents(PUSH, toLogs())).ok; } catch { ok = false; }
+  if (ok) { syncFails = 0; return; }
+  syncFails += 1;
+  scheduleSync(SYNC_RETRY_BASE_MS);
+}
+
+/** いま すぐ送って、終わるのを 待つ（れんしゅう・テストの あとで スタミナを読む前。失敗したら あとで送り直す） */
+export async function syncLearningNow(): Promise<void> {
+  if (!isPortalConfigured || !getStudent()) return;
+  if (timer) { clearTimeout(timer); timer = null; }
+  clearHeld();
+  await sendNow();
 }
 
 /* ---------------- セーブデータ ---------------- */
@@ -142,11 +196,18 @@ let checkpointTimer: ReturnType<typeof setTimeout> | null = null;
 /**
  * セーブの形（2026-12-11）。
  *  v1：{ savedAt, keys: { キー: 文字列, … } }
- *  v2：{ savedAt, v: 2, keys: { bm_adventure_v1 だけ }, gz: base64(gzip(JSON({ 残りのキー }))) }
- * bm_adventure_v1 は ふつうの文字列のまま keys に残す（サーバのクラス対戦 sanmon_pduel_create/join が keys.bm_adventure_v1 の owned を読むため）。
- * CompressionStream が ない端末は v1 で送る。読むほうは v1・v2 どちらも読む。
+ *  v2：{ savedAt, v: 2, keys: {}, gz: base64(gzip(JSON({ 全部のキー }))) }
+ * 2026-12-29〜 bm_adventure_v1 も gz に入れる（クラス対戦は sanmon_pduel_create2/join2 で レベルを 直接わたすので、サーバは セーブを読まない）。
+ * create2 が 無い古いサーバのときだけ、前の形（keys に bm_adventure_v1 を ふつうの文字列で）にする（keepAdventurePlain）。
+ * CompressionStream が ない端末は v1 で送る。読むほうは v1・v2（前の形も）どちらも読む。
  */
-const PLAIN_KEYS = new Set(['bm_adventure_v1']);
+let plainKeys = new Set<string>();
+/** 古いサーバ（クラス対戦が keys.bm_adventure_v1 を読む）と 分かったら、このページでは それを 圧縮しない */
+export function keepAdventurePlain(): void {
+  if (plainKeys.has('bm_adventure_v1')) return;
+  plainKeys = new Set(['bm_adventure_v1']);
+  lastSent = '';   // 中身が同じでも 形を かえて 送りなおす
+}
 
 async function streamToBytes(stream: ReadableStream<Uint8Array>): Promise<Uint8Array> {
   return new Uint8Array(await new Response(stream).arrayBuffer());
@@ -171,7 +232,7 @@ export async function packSave(savedAt: number, data: Record<string, string>): P
   try {
     const plain: Record<string, string> = {};
     const rest: Record<string, string> = {};
-    for (const [k, v] of Object.entries(data)) (PLAIN_KEYS.has(k) ? plain : rest)[k] = v;
+    for (const [k, v] of Object.entries(data)) (plainKeys.has(k) ? plain : rest)[k] = v;
     const bytes = await streamToBytes(new Blob([JSON.stringify(rest)]).stream().pipeThrough(new CompressionStream('gzip')) as ReadableStream<Uint8Array>);
     return { savedAt, v: 2, keys: plain, gz: toBase64(bytes) };
   } catch { return { savedAt, keys: data }; }

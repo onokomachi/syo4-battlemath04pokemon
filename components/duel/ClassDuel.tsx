@@ -3,8 +3,8 @@
  *
  * へやの一覧 → 相手を待つ → 対戦、の3つの画面。対戦画面は CPU 戦と同じ PartyDuelBoard。
  * HP・ダメージ・勝ち負け・時間・ターンの進みは、すべてサーバ（services/duel.ts の sanmon_pduel_*）が決めた値で表示する
- * （端末の時計は、サーバの時刻とのずれを直してから使う）。モンスターのレベルはサーバのセーブから読むので、
- * へやを作る・入る前にセーブを送る。
+ * （端末の時計は、サーバの時刻とのずれを直してから使う）。モンスターは uid・種類・レベルを 送り、HP・強さは サーバが 図鑑の表から作る
+ * （2026-12-29〜。前は サーバのセーブから読むので、へやを作る・入る前に セーブを送っていた）。
  *
  * 1ターンの問題は「場に出ている2匹の分野」から交互に、2人が同じ番号を選ぶ（duelProblems の problemFor）。
  * 順位表は作らない（子どもに個人の順位を見せない、の決まり）。
@@ -13,36 +13,37 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { SpeedProblem } from '../../types';
 import { getMonster, getMonsterSprite } from '../../data/adventure/monsters';
 import { useAdventureStore } from '../../store/adventureStore';
-import { pushSave } from '../../services/portal';
+import { pushSave, keepAdventurePlain, holdLearningSync } from '../../services/portal';
 import { BackIcon } from '../Icons';
 import PartyDuelBoard, { type PartyPhase } from './PartyDuelBoard';
 import { isDuelAnswerCorrect, problemFor } from './duelProblems';
-import { duelApi, joinSignal, clockOffset, withRetry, NetworkError, type DuelLobby, type DuelView } from '../../services/duel';
+import { duelApi, createRoom, joinRoom, joinSignal, clockOffset, withRetry, NetworkError, type DuelLobby, type DuelView } from '../../services/duel';
+import { startDuelPoll } from '../../services/duelPoll';
 import { backoffDelay, jitter } from '../../services/netPolicy';
 
 /** ターンの結果を見せる時間（サーバは結果のあと4秒で次のターンを始める。残りの1.5秒はカウントダウン） */
 const RESULT_MS = 2500;
 /**
- * 読みなおしの間かく（2026-11-19 → 2026-12-10 にさらに へらした。通信障害対策。docs/DUEL.md）。
- * 状態が変わったときは 合図（Realtime の broadcast）で すぐ分かる。合図が つながっているあいだの 読みなおしは
- * 「合図が とどかなかったとき」のための 保険なので ゆっくり（対戦中 10秒・へや一覧 15秒）。
- * 合図が つながらないときだけ 早く読む（対戦中 4秒・へや一覧 6秒）。どれも ±20% ばらつかせ、
- * 通信が失敗しつづけたら 間を のばす（対戦中は 最大20秒・へや一覧は 最大30秒）。
- * 対戦中の読みなおしは「まだいるよ」の知らせも兼ねる（サーバは 30秒 来ないと いなくなった あつかい）ので、10秒より 長くしない。
- * 前は 対戦中 5秒／2秒・一覧 10秒／3秒だった（35人で 1分に 約 130回の sanmon_duel_state）。
+ * へやの一覧の読みなおしの間かく（2026-11-19 → 2026-12-10 にさらに へらした。通信障害対策。docs/DUEL.md）。
+ * 合図（Realtime の broadcast）が つながっていれば 15秒、つながらなければ 6秒。±20% ばらつかせ、失敗しつづけたら 最大30秒。
+ * 対戦中の 部屋の読みなおしの間かくは services/duelPoll.ts（合図あり 10秒・なし 4秒を、最後に状態を受け取ってから数える）。
  */
-const POLL_MS = 4000;
-const POLL_LIVE_MS = 10000;
-const POLL_CAP_MS = 20000;
 const LOBBY_POLL_MS = 6000;
 const LOBBY_POLL_LIVE_MS = 15000;
 const LOBBY_POLL_CAP_MS = 30000;
-/** へやを作る・入る前に セーブを送るのを 待つ 上限（遅い回線で ずっと止まらないように。送れなければ前のセーブで続ける） */
+/** 古いサーバ（セーブからレベルを読む）だけ：へやを作る・入る前に セーブを送るのを 待つ 上限（送れなければ前のセーブで続ける） */
 const SAVE_WAIT_MS = 6000;
 /** これより長く 返事を待っていたら「つうしんちゅう」と出す */
 const SLOW_MS = 1200;
 
-const pushSaveQuick = () => Promise.race([pushSave({ force: true }).catch(() => {}), new Promise<void>((r) => setTimeout(r, SAVE_WAIT_MS))]);
+/**
+ * 古いサーバ（sanmon_pduel_create2 が まだ無い）のときだけ 呼ばれる：サーバは セーブ（keys.bm_adventure_v1）から レベルを読むので、
+ * 圧縮せずに 送ってから へやを作る・入る。
+ */
+const pushSaveForOldServer = () => {
+  keepAdventurePlain();
+  return Promise.race([pushSave({ force: true }).catch(() => {}), new Promise<void>((r) => setTimeout(r, SAVE_WAIT_MS))]);
+};
 
 export interface ClassDuelProps {
   studentId: string;
@@ -95,11 +96,16 @@ const ClassDuel: React.FC<ClassDuelProps> = ({
   const viewRef = useRef<DuelView | null>(null);
   const finishedRef = useRef<string | null>(null);
   const answeringStartRef = useRef<number>(0);
+  /** 最後に 状態を 受け取った時刻（保険の読みなおしを ここから数える。services/duelPoll.ts） */
+  const stateAtRef = useRef(0);
 
   viewRef.current = view;
   const myMons = uids.map((u) => owned.find((o) => o.uid === u)).filter((o): o is NonNullable<typeof o> => !!o);
+  /** サーバに わたす パーティ（レベルは この端末の手持ちの値。サーバが 図鑑の表と 1〜60 の はんいで 作りなおす） */
+  const myParty = () => myMons.map((o) => ({ uid: o.uid, defId: o.defId, level: o.level }));
 
   const accept = useCallback((v: DuelView, sentAt: number) => {
+    stateAtRef.current = Date.now();
     setOffset(clockOffset(v, (sentAt + Date.now()) / 2));
     setView(v);
   }, []);
@@ -181,22 +187,23 @@ const ClassDuel: React.FC<ClassDuelProps> = ({
     return () => { s.leave(); signalRef.current = null; };
   }, [view?.topic, refresh]);
 
-  // 合図が届かない回線でも進むように、数秒ごとにも読む（「まだいるよ」の知らせも兼ねる。サーバは30秒で いなくなった あつかい）
-  // 合図が つながっていれば 5秒ごと、つながらなければ 2秒ごと
+  // 合図が届かない回線でも進むように、状態を受け取らないまま 10秒（合図が つながらなければ 4秒）たったら 読む
+  // （「まだいるよ」の知らせも兼ねる。サーバは30秒で いなくなった あつかい）。services/duelPoll.ts
   useEffect(() => {
     if (!view || view.status === 'finished') return;
-    let stop = false;
-    let t: ReturnType<typeof setTimeout>;
-    const loop = async () => {
-      await refresh();
-      if (!stop) {
-        const base = signalRef.current?.live() ? POLL_LIVE_MS : POLL_MS;
-        t = setTimeout(loop, failsRef.current > 0 ? backoffDelay(failsRef.current, base, POLL_CAP_MS) : jitter(base));
-      }
-    };
-    t = setTimeout(loop, jitter(POLL_MS));
-    return () => { stop = true; clearTimeout(t); };
+    return startDuelPoll({
+      refresh: () => refreshRef.current(),
+      stateAt: () => stateAtRef.current,
+      live: () => !!signalRef.current?.live(),
+      fails: () => failsRef.current,
+    });
   }, [view?.id, view?.status, refresh]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 対戦中は 学習の記録の 送信を ためる（終わった・出たとき、画面を閉じるとき、長くても5分で 送る。services/portal.ts）
+  useEffect(() => {
+    if (view?.status !== 'playing') return;
+    return holdLearningSync();
+  }, [view?.status, view?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!view || view.status !== 'playing') return;
@@ -233,11 +240,10 @@ const ClassDuel: React.FC<ClassDuelProps> = ({
   const create = async () => {
     setBusy(true); setError(null);
     try {
-      await track(pushSaveQuick()); // レベルはサーバのセーブから読む（先に送ってあれば すぐ終わる）
       for (let i = 0; ; i++) {
         const sentAt = Date.now();
         try {
-          accept(await track(duelApi.createParty(studentId, uids, size)), sentAt);
+          accept(await track(createRoom(studentId, myParty(), size, pushSaveForOldServer)), sentAt);
           break;
         } catch (e) {
           if (!(e instanceof NetworkError) || i >= 2) throw e;
@@ -253,12 +259,11 @@ const ClassDuel: React.FC<ClassDuelProps> = ({
   const join = async (duelId: string) => {
     setBusy(true); setError(null);
     try {
-      await track(pushSaveQuick());
       let v: DuelView | null = null;
       for (let i = 0; !v; i++) {
         const sentAt = Date.now();
         try {
-          v = await track(duelApi.joinParty(studentId, duelId, uids));
+          v = await track(joinRoom(studentId, duelId, myParty(), pushSaveForOldServer));
           accept(v, sentAt);
         } catch (e) {
           if (!(e instanceof NetworkError) || i >= 2) throw e;

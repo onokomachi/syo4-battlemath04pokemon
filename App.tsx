@@ -149,13 +149,12 @@ const App: React.FC = () => {
 
   /** クラス対戦に つれていくモンスターと形式 */
   const [classDuel, setClassDuel] = useState<{ uids: string[]; size: number } | null>(null);
-  // 対戦の準備画面を開いたら、対戦画面のプログラムを 先に 読みこみ、セーブも 先に 送っておく
-  // （遅い Wi‑Fi で「たいせん」を押してから 始まるまでの 待ちを へらす。2026-11-19）
+  // 対戦の準備画面を開いたら、対戦画面のプログラムを 先に 読みこんでおく
+  // （遅い Wi‑Fi で「たいせん」を押してから 始まるまでの 待ちを へらす。2026-11-19。セーブの先送りは 2026-12-29 に やめた：レベルは 直接わたす）
   useEffect(() => {
     if (gameState !== 'monster_duel_setup') return;
     void loadClassDuel().catch(() => {});
     void loadCpuPartyDuel().catch(() => {});
-    void pushSave({ force: true });
   }, [gameState]);
   // スピードデュエルの準備画面を開いたら、問題づくりに要るデータを先に読みこむ（「はじめる」を押してから待たないように）
   useEffect(() => {
@@ -741,7 +740,8 @@ const App: React.FC = () => {
             onRequestBattle={requestBattle}
             stamina={portal.student ? { common: portal.stamina, towns: portal.towns, costOf: portal.townCost }
               : portal.ledgerMode ? { common: 0, towns: portal.towns, costOf: portal.townCost, noCommon: true } : undefined}
-            onStaminaChanged={() => { void portal.refresh(); }}
+            onStaminaChanged={() => { void portal.refresh('dojo'); }}
+            onOpenMap={() => { void portal.refresh('map'); }}
             mathPoints={mathPoints}
             onAddMathPoints={n => addBoostedMp(n)}
             onSpendMathPoints={n => {
@@ -757,21 +757,21 @@ const App: React.FC = () => {
       case 'practice_mode':
         return (
           <PracticeMode
-            onSessionComplete={pts => { addMathPoints(pts); setGameState('main_menu'); }}
+            onSessionComplete={pts => { addMathPoints(pts); void portal.refresh('study'); setGameState('main_menu'); }}
           />
         );
 
       case 'review_mode':
         return (
           <ReviewMode
-            onExit={pts => { if (pts > 0) addMathPoints(pts); setGameState('main_menu'); }}
+            onExit={pts => { if (pts > 0) addMathPoints(pts); void portal.refresh('study'); setGameState('main_menu'); }}
           />
         );
 
       case 'mock_test':
         return (
           <MockTestMode
-            onExit={() => setGameState('main_menu')}
+            onExit={() => { void portal.refresh('study'); setGameState('main_menu'); }}
             onTestFinished={handleTestFinished}
           />
         );

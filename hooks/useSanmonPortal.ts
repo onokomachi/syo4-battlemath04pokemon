@@ -4,7 +4,7 @@
  * きまり（どの町が開くか・スタミナの数）は learning-app-kit/sanmon に1か所だけある。
  * 子ども用ハブと同じ関数で判定するので、ハブで「開いた」町は SANMON でも必ず開いている。
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getStudent, subscribeStudent, isTrial, trialAllows, type StudentIdentity } from 'learning-app-kit/sync';
 import { usePortalConfig } from 'learning-app-kit/react';
 import {
@@ -13,7 +13,9 @@ import {
   type SanmonStatus, type SanmonUnitProgress, type SanmonModes, type SanmonModeKey,
 } from 'learning-app-kit/sanmon';
 import { MATH_CATEGORIES } from '../constants';
-import { PORTAL, isPortalConfigured } from '../services/portal';
+import { PORTAL, isPortalConfigured, syncLearningNow } from '../services/portal';
+import { createStatusRefresher, type RefreshTrigger } from '../services/statusRefresh';
+import { dojoSendSettled } from '../services/dojo';
 import { useLevelCaps } from '../data/adventure/growth';
 import { appMasteryByUnit, type AppMasteryByUnit } from '../utils/shrineMastery';
 import { isDemo } from '../services/saveProfile';
@@ -44,7 +46,11 @@ export interface SanmonPortal {
    * サーバの status から作る（新しい通信なし）。名乗っていない・読めていないあいだは空（祠は SANMON の中の熟達だけで数える）。
    */
   appMastery: AppMasteryByUnit;
-  refresh: () => Promise<void>;
+  /**
+   * 読みなおす。trigger はきっかけ（services/statusRefresh.ts。'battle'＝軽い読み、'dojo'・'study'・'map'・'visible'＝全部）。
+   * 画面は これを 待たない（今の値で すぐ開き、返事が来たら 静かに 入れかわる）。
+   */
+  refresh: (trigger?: RefreshTrigger) => Promise<void>;
   /** 先生がそのモードを開いているか（PRISM の SANMON タブで学級ごとに決める）。読めないうちは開いている扱い */
   modeOpen: (key: SanmonModeKey) => boolean;
   /** 閉じているモードを押したときの文（開いていれば null）。平日モード（授業の時間）なら「◯◯から あそべるよ」 */
@@ -81,22 +87,25 @@ const studentLocked = (modes: SanmonModes, key: SanmonModeKey) =>
 
 /**
  * 読みなおし（スタミナ・町・モード）の間かくのきまり（2026-12-10。通信障害対策。docs/PORTAL.md）。
- * バトルを出るたび・画面にもどるたびに status と modes を 2本 読んでいたので、
- *  ・同じ読みなおしが 重なったら 1本にまとめる
- *  ・スタミナ・町（sanmon_status）は 8秒以内に 読んだなら 読まない。モード（sanmon_modes）は 30秒以内なら 読まない
+ *  ・スタミナ・町は services/statusRefresh.ts（2026-12-29〜。バトルの前後は 軽い読み sanmon_status_lite、全部の読みは 起動・名乗り・
+ *    60秒以上はなれて もどった・道場／れんしゅう／テストのあと・地図を開いたとき）
+ *  ・モード（sanmon_modes）は 30秒以内に 読んだなら 読まない
  *  ・画面にもどったとき（visibilitychange）は、60秒以上 はなれていたときだけ
- * 「バトルを始める」ときのスタミナ（spendForBattle）は force で すぐ読む（モードは読まない。スタミナを使っても モードは変わらない）。
  */
-const STATUS_MIN_GAP_MS = 8_000;
 const MODES_MIN_GAP_MS = 30_000;
 const VISIBLE_MIN_AWAY_MS = 60_000;
 /** モードの定期読みなおし（開いているあいだ）。ばらつきつき・失敗したら間をのばす（最大5分） */
 const MODES_POLL_MS = 120_000;
 const MODES_POLL_CAP_MS = 300_000;
-let statusAt = 0;
+/** れんしゅう・テストの あと、記録の送信を 待つ 上限（遅い回線で 読みなおしが 止まらないように） */
+const STUDY_SEND_WAIT_MS = 8_000;
 let modesAt = 0;
 let hiddenAt = 0;
-let refreshInflight: Promise<void> | null = null;
+
+/** kit 0.51.0〜 の lite（スタミナと町だけ）。前の版の kit は 3つめの引数を 見ないので、ふつうの読みに なる */
+const fetchStatus = fetchSanmonStatus as unknown as (
+  config: typeof PORTAL, studentId: string, opts?: { prev?: SanmonStatus | null; lite?: boolean },
+) => ReturnType<typeof fetchSanmonStatus>;
 
 export function useSanmonPortal(): SanmonPortal {
   const [student, setStudent] = useState<StudentIdentity | null>(() => getStudent());
@@ -112,40 +121,60 @@ export function useSanmonPortal(): SanmonPortal {
   const trial = isTrial();
   const trialOpen = (key: SanmonModeKey) => key !== 'class_duel' && trialAllows(key, portalCfg);
 
-  const refreshInner = useCallback(async (force: boolean, withModes: boolean) => {
+  /** いまの町（地図を開いたとき、ぜんぶ ひらいていれば 読まない） */
+  const unitsRef = useRef<SanmonUnitProgress[]>([]);
+  const [refresher] = useState(() => createStatusRefresher({
+    read: async (lite, prev) => {
+      const s = getStudent();
+      if (!isPortalConfigured || !s) return { ok: false };
+      const r = await fetchStatus(PORTAL, s.studentId, lite ? { lite: true, prev } : undefined);
+      // 読んでいる間に 名乗りが 変わっていたら すてる
+      return r.ok && getStudent()?.studentId === s.studentId ? { ok: true, status: r.status } : { ok: false };
+    },
+    apply: (next) => {
+      setStatus(next);
+      // モンスターのレベルの上限（単元のかけら）。サーバの記録から決める
+      useLevelCaps.getState().setShards(sanmonShards(next));
+    },
+    allTownsOpen: () => unitsRef.current.every((u) => u.open),
+  }));
+  useEffect(() => () => refresher.dispose(), [refresher]);
+
+  const readModes = useCallback(async (force: boolean) => {
     const s = getStudent();
-    if (!isPortalConfigured || !s) { setStatus(null); setModes({}); useLevelCaps.getState().setShards(null); return; }
+    if (!isPortalConfigured || !s) return;
     const t = Date.now();
-    const needStatus = force || t - statusAt >= STATUS_MIN_GAP_MS;
-    const needModes = withModes && (force || t - modesAt >= MODES_MIN_GAP_MS);
-    if (!needStatus && !needModes) return;
-    if (needStatus) statusAt = t;
-    if (needModes) modesAt = t;
-    const [r, m] = await Promise.all([
-      needStatus ? fetchSanmonStatus(PORTAL, s.studentId) : Promise.resolve(null),
-      needModes ? fetchSanmonModes(PORTAL, s.studentId) : Promise.resolve(null),
-    ]);
-    if (r) {
-      if (r.ok) {
-        setStatus(r.status);
-        // モンスターのレベルの上限（単元のかけら）。サーバの記録から決める
-        useLevelCaps.getState().setShards(sanmonShards(r.status));
-      } else statusAt = 0; // 読めなかったら 次は すぐ読んでよい（失敗の間かくは 呼ぶ側で）
-    }
-    if (m) { if (m.ok) setModes(m.modes); else modesAt = 0; }
+    if (!force && t - modesAt < MODES_MIN_GAP_MS) return;
+    modesAt = t;
+    const m = await fetchSanmonModes(PORTAL, s.studentId);
+    if (m.ok) setModes(m.modes); else modesAt = 0;
   }, []);
-  /** 同じ読みなおしが重なったら 1本にまとめる */
-  const refreshWith = useCallback((force: boolean, withModes: boolean) => {
-    // 読んでいる最中なら 重ねない。ただし force（スタミナを使った直後）は その読みなおしが終わってから もう一度
-    if (refreshInflight) return force ? refreshInflight.then(() => refreshInner(true, withModes)) : refreshInflight;
-    const p = refreshInner(force, withModes).finally(() => { if (refreshInflight === p) refreshInflight = null; });
-    refreshInflight = p;
-    return p;
-  }, [refreshInner]);
-  const refresh = useCallback(() => refreshWith(false, true), [refreshWith]);
+
+  const refresh = useCallback(async (trigger: RefreshTrigger = 'battle') => {
+    if (!isPortalConfigured || !getStudent()) return;
+    const modesRead = trigger === 'map' || trigger === 'study' ? Promise.resolve() : readModes(false);
+    const status = (async () => {
+      // 単元の記録を 送ったあとで 読むときは、送り終わってから
+      if ((trigger === 'dojo' || trigger === 'map') && await dojoSendSettled()) refresher.progress();
+      if (trigger === 'study') {
+        await Promise.race([syncLearningNow(), new Promise<void>((r) => setTimeout(r, STUDY_SEND_WAIT_MS))]);
+        refresher.progress();
+      }
+      await refresher.request(trigger);
+    })();
+    await Promise.all([modesRead, status]);
+  }, [refresher, readModes]);
 
   // 名乗りが決まった・変わったときは かならず読む
-  useEffect(() => { statusAt = 0; modesAt = 0; void refreshWith(true, true); }, [refreshWith, student?.studentId]);
+  useEffect(() => {
+    modesAt = 0;
+    refresher.reset();
+    if (!isPortalConfigured || !getStudent()) { setStatus(null); setModes({}); useLevelCaps.getState().setShards(null); return; }
+    setStatus(null);
+    refresher.progress();   // 単元アプリで がんばった 直後に 開いたかもしれない
+    void refresher.request('start');
+    void readModes(true);
+  }, [refresher, readModes, student?.studentId]);
   // 平日モード（授業の時間）は時刻で開け閉めが変わるので、開いているあいだは2分ごと（ばらつきつき）にモードだけ読みなおす（サーバの時計で決まる）。
   // 読めなかったら 間をのばす（5秒ではなく 2分 → 4分 → 5分）
   useEffect(() => {
@@ -167,12 +196,13 @@ export function useSanmonPortal(): SanmonPortal {
   useEffect(() => {
     const onVis = () => {
       if (document.hidden) { hiddenAt = Date.now(); return; }
+      refresher.progress();   // ほかの画面で 単元の記録が ふえたかもしれない（2分すぎた あとの 読みは 全部にする）
       if (hiddenAt && Date.now() - hiddenAt < VISIBLE_MIN_AWAY_MS) return;
-      void refreshWith(false, true);
+      void refresh('visible');
     };
     document.addEventListener('visibilitychange', onVis);
     return () => document.removeEventListener('visibilitychange', onVis);
-  }, [refreshWith]);
+  }, [refresher, refresh]);
 
   // 名乗っていない（デモでない）ときは、サーバではなく 端末の台帳で 町とスタミナを数える（2026-11-26。サーバには送らない）
   const trialMode = !student && trialLedgerActive();
@@ -196,6 +226,7 @@ export function useSanmonPortal(): SanmonPortal {
     return isDemo() ? u.map((x) => ({ ...x, open: true })) : u;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status, ledger, student, trial, stickyVer]);
+  unitsRef.current = units;
   const lockedUnitNames = useMemo(() => {
     const open = new Set(units.filter((u) => u.open).map((u) => u.name));
     return new Set(MATH_CATEGORIES.map((c) => c.name).filter((n) => !open.has(n)));
@@ -220,8 +251,8 @@ export function useSanmonPortal(): SanmonPortal {
     const cost = sanmonBattleCost(status, townKey);
     const r = await spendStamina(PORTAL, s.studentId, eventId, cost, reason);
     if (r.stamina != null) setStatus((st) => (st ? { ...st, stamina: r.stamina! } : st));
-    // 町のスタミナも変わるので読みなおす（バトルを始めるときだけ。1回 数十ms）
-    if (r.ok) { void refreshWith(true, false); return { ok: true }; }
+    // 町のスタミナも変わるので読みなおす（スタミナと町だけの 軽い読み。バトルは 待たない）
+    if (r.ok) { void refresher.request('battle', { force: true }); return { ok: true }; }
     // サーバがことわった（そのモードが閉じている＝授業の時間・先生が閉じた）ときは、モードを読みなおす。
     // 閉じていれば App がメニューにもどす（2026-11-09）。sanmon_spend は reason でモードを見分ける
     if (r.stamina == null) {
@@ -239,7 +270,7 @@ export function useSanmonPortal(): SanmonPortal {
       return { ok: false, message: `スタミナが たりないよ（この町 ${t}・共通 ${r.stamina}。バトルには ${cost}）。この町の 単元アプリで れんしゅう・本番テスト・実力の階段を すると、この町の スタミナが たまるよ` };
     }
     return { ok: false, message: `スタミナが たりないよ（共通 ${r.stamina}・バトルには ${SANMON_RULES.battleCost}）。実力の階段の はじめての段・はじめての熟達で 共通スタミナが たまるよ` };
-  }, [refreshWith, status]);
+  }, [refresher, status]);
 
   const view: SanmonPortal = {
     student, loaded: !!status, stamina: status?.stamina ?? 0, earnedToday: status?.earnedToday ?? 0,

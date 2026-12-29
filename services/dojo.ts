@@ -241,10 +241,45 @@ const storages = new Map<string, ReturnType<typeof createSyncedStorage>>();
 function storageOf(app: string) {
   let s = storages.get(app);
   if (!s) {
-    s = createSyncedStorage({ appId: app, supabaseUrl: PORTAL.supabaseUrl, supabaseKey: PORTAL.supabaseKey });
+    s = createSyncedStorage({
+      appId: app, supabaseUrl: PORTAL.supabaseUrl, supabaseKey: PORTAL.supabaseKey,
+      onSync: () => { syncedAt = Date.now(); syncListeners.forEach((f) => f()); },
+    });
     storages.set(app, s);
   }
   return s;
+}
+
+/* 道場の記録が サーバに 届いたかを 待つ（とじた あと・地図を開いた あとの 町の読みなおしは、送り終わってから。services/statusRefresh.ts） */
+/** kit の createSyncedStorage は 最後に書いてから 3秒後に 送る */
+const DOJO_SEND_DEBOUNCE_MS = 3000;
+/** 送り終わりの 知らせが 来ないときも（到達状況が 変わらない など）、ここまでで あきらめて 読む */
+const DOJO_SEND_WAIT_MS = 8000;
+let wroteAt = 0;
+let settledWrite = 0;
+let syncedAt = 0;
+const syncListeners = new Set<() => void>();
+
+/** 学級の子が 道場で解いた記録で まだ 確かめていないものが あれば、送り終わる（長くても8秒）まで 待って true。無ければ すぐ false */
+export function dojoSendSettled(): Promise<boolean> {
+  const mine = wroteAt;
+  if (mine <= settledWrite) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(limit);
+      syncListeners.delete(check);
+      settledWrite = Math.max(settledWrite, mine);
+      // 1問ごとの記録（learning_event）も 同じときに 送っている。少しだけ あとに読む
+      setTimeout(() => resolve(true), 1000);
+    };
+    const check = () => { if (syncedAt >= mine + DOJO_SEND_DEBOUNCE_MS - 100) finish(); };
+    const limit = setTimeout(finish, Math.max(0, mine + DOJO_SEND_WAIT_MS - Date.now()));
+    syncListeners.add(check);
+    check();
+  });
 }
 
 /** 端末だけモード（おためし・体験）の道場の記録。kit の createSyncedStorage を通さず localStorage に直接（bm_ ではじまる＝'trial' のセーブに入る） */
@@ -275,6 +310,7 @@ function writeState(app: string, st: DojoState) {
     return;
   }
   // zustand の persist と同じ形（kit の parseSyncable が state を読む）
+  wroteAt = Date.now();
   void storageOf(app).setItem(stateKey(app), JSON.stringify({ state: st, version: 0 }));
 }
 
