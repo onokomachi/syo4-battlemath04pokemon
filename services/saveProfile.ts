@@ -14,10 +14,15 @@
  *
  * デモモード（2026-10 先生と決めた。学級コード 0000・番号 0 ＋先生のパスワード）は 3つ目のセーブ 'demo'。
  * アプリの紹介用で、すべての町が開く・記録は送らない・セーブは端末だけ。おためし・学級のセーブとは まざらない。
+ *
+ * 1台を 何人かで 使うとき（2027-01-01）：学級のセーブは 子どもごとに 分ける（2人目からは 'class__u1'…。番号は kit の currentStudentSlot）。
+ * 前は 番号を A → B に 変えても A のセーブが 残り、B のセーブとして サーバへ 送られるおそれがあった。A のセーブは しまうだけで 消さない。
  */
-import { clearStudent, getStudent, subscribeStudent, isTrial as isTrialTab } from 'learning-app-kit/sync';
+import { clearStudent, currentStudentSlot, getStudent, subscribeStudent, isTrial as isTrialTab } from 'learning-app-kit/sync';
 
 export type SaveProfile = 'class' | 'trial' | 'demo';
+/** しまい場所の名前。学級は 子どもごと（はじめの子は 今までどおり 'class'） */
+export type ProfileSlot = SaveProfile | `class__u${string}`;
 
 const DEMO_KEY = 'sanmon_demo_v1';
 /** デモモード中か */
@@ -26,11 +31,15 @@ export function isDemo(): boolean {
 }
 
 const ACTIVE_KEY = 'sanmon_active_profile';
-const stashKey = (p: SaveProfile) => `sanmon_profile_${p}`;
+const stashKey = (p: ProfileSlot) => `sanmon_profile_${p}`;
 /** 入れかえる中身（services/portal.ts の セーブの対象と同じ＋1問ごとの記録・送った時刻） */
 const isProfileKey = (k: string) => /^bm_|^battleMath|^fb_/.test(k) || k === 'sanmon_portal_saved_at';
 
-export const profileFor = (hasStudent: boolean): SaveProfile => (hasStudent ? 'class' : isDemo() ? 'demo' : 'trial');
+export const profileFor = (hasStudent: boolean): ProfileSlot => {
+  if (!hasStudent) return isDemo() ? 'demo' : 'trial';
+  const slot = currentStudentSlot();
+  return slot ? `class__u${slot}` : 'class';
+};
 
 export function activeProfile(): SaveProfile {
   try {
@@ -59,7 +68,7 @@ export function exitDemo(): void {
  * はじめて動くとき（ACTIVE_KEY が無い）は、いま端末にある中身を want のものとみなして、何も動かさない。
  * しまう途中で書けなかったら（容量いっぱい など）、何も消さずに やめる（記録を なくさないため）。
  */
-export function ensureProfile(want: SaveProfile): boolean {
+export function ensureProfile(want: ProfileSlot): boolean {
   try {
     const cur = localStorage.getItem(ACTIVE_KEY);
     if (cur === null) { localStorage.setItem(ACTIVE_KEY, want); return false; }
@@ -71,7 +80,7 @@ export function ensureProfile(want: SaveProfile): boolean {
     }
     const mine: Record<string, string> = {};
     for (const k of keys) mine[k] = localStorage.getItem(k) ?? '';
-    localStorage.setItem(stashKey(cur as SaveProfile), JSON.stringify(mine));
+    localStorage.setItem(stashKey(cur as ProfileSlot), JSON.stringify(mine));
     for (const k of keys) localStorage.removeItem(k);
     const raw = localStorage.getItem(stashKey(want));
     if (raw) {
@@ -110,3 +119,19 @@ subscribeStudent((s) => {
   if (s && isDemo()) { try { localStorage.removeItem(DEMO_KEY); } catch { /* noop */ } }
   if (ensureProfile(profileFor(!!s))) window.location.reload();
 });
+
+/** このページが 読みこんだ セーブ。ストアは この中身を メモリに 持っている */
+const rawActive = (): string => { try { return localStorage.getItem(ACTIVE_KEY) ?? ''; } catch { return ''; } };
+const loadedProfile = rawActive();
+/**
+ * 端末のセーブが ほかの子（おためし・デモ）のものに 入れかわった・いまの名乗りと 合っていないか（読みなおし待ち・別のタブで 番号を変えた）。
+ * このあいだは サーバへ 何も 送らない（前の子の中身を 新しい子の名前で 送らないため。services/portal.ts）
+ */
+export function profileStale(): boolean {
+  const now = rawActive();
+  return now !== loadedProfile || (!!getStudent() && now !== profileFor(true));
+}
+// 別のタブで 入れかわったら、このタブも 読みなおす
+if (typeof window !== 'undefined') {
+  window.addEventListener?.('storage', (e) => { if (e.key === ACTIVE_KEY && rawActive() !== loadedProfile) window.location.reload(); });
+}

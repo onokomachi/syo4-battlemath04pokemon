@@ -242,7 +242,7 @@ const storages = new Map<string, ReturnType<typeof createSyncedStorage>>();
 function storageOf(app: string) {
   let s = storages.get(app);
   if (!s) {
-    s = createSyncedStorage({ appId: app, supabaseUrl: PORTAL.supabaseUrl, supabaseKey: PORTAL.supabaseKey });
+    s = createSyncedStorage({ appId: app, keysByApp: true, supabaseUrl: PORTAL.supabaseUrl, supabaseKey: PORTAL.supabaseKey });
     storages.set(app, s);
   }
   return s;
