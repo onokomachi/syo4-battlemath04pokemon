@@ -247,8 +247,9 @@ for (let i = 0; i < 20; i++) {
   ok(a.n >= 24 && a.n <= 38 && a.maxGap < 13 * SEC && a.stopped, `合図あり：10秒ごと（5分で ${a.n}回・最長 ${a.maxGap}ms）`);
   const b = await poll({ live: false });
   ok(b.n >= 60 && b.n <= 95 && b.maxGap < 8 * SEC, `合図なし：4秒ごと（5分で ${b.n}回）`);
-  const d = await poll({ live: true, answerEvery: 8 * SEC });
-  ok(d.n === 0 && d.maxGap <= 9 * SEC, `状態を 8秒ごとに 受け取っていれば 読みなおさない（${d.n}回）`);
+  // 読みなおしの 間は 10秒±20%＝いちばん 短くて ちょうど 8秒。8秒ごとだと 同じ時刻に かさなり たまに 落ちるので 7秒ごとで 見る
+  const d = await poll({ live: true, answerEvery: 7 * SEC });
+  ok(d.n === 0 && d.maxGap <= 8 * SEC, `状態を 7秒ごとに 受け取っていれば 読みなおさない（${d.n}回）`);
   const e = await poll({ live: true, fail: true });
   ok(e.n <= 20 && e.n >= 8 && e.maxGap < 26 * SEC, `失敗：間を のばす（5分で ${e.n}回・最長 ${e.maxGap}ms）`);
 }
