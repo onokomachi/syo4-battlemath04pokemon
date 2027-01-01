@@ -13,6 +13,7 @@ import { saveSanmonSave, loadSanmonSave, SANMON_APP_ID } from 'learning-app-kit/
 import { MATH_CATEGORIES, UNIT_KEYS } from '../constants';
 import { getProblemLogs, getTestRecords } from './learningLogService';
 import { backoffDelay, jitter } from './netPolicy';
+import { profileStale } from './saveProfile';
 
 const env = ((import.meta as { env?: Record<string, string | undefined> }).env) ?? {};
 
@@ -153,6 +154,7 @@ function scheduleSync(wait: number): void {
 
 /** keepalive は 画面を閉じても 送りきるため（本文が大きいときは kit が付けない） */
 async function sendNow(keepalive = false): Promise<void> {
+  if (profileStale()) return;   // ほかの子のセーブに 入れかわった（読みなおし待ち）
   let ok = false;
   try { ok = (await flushEvents(PUSH, toLogs(), { keepalive })).ok; } catch { ok = false; }
   if (ok) { syncFails = 0; return; }
@@ -294,7 +296,7 @@ export function slimDojo(key: string, raw: string): string {
 /** セーブデータをサーバへ。中身が変わっていなければ送らない */
 export async function pushSave(opts: { force?: boolean; checkpoint?: boolean } = {}): Promise<void> {
   const s = getStudent();
-  if (!isPortalConfigured || !s || checkingRemote) return;
+  if (!isPortalConfigured || !s || checkingRemote || profileStale()) return;
   const nowMs = Date.now();
   if (opts.force) { if (saveFails > 0 && nowMs - saveLastTry < SAVE_FORCE_GAP_MS) return; }
   else if (opts.checkpoint) {
@@ -345,13 +347,13 @@ export async function pullSaveIfNewer(): Promise<boolean> {
 }
 async function pullInner(studentId: string): Promise<boolean> {
   const r = await loadSanmonSave(PORTAL, studentId);
-  if (!r.ok || !r.data) return false;
+  if (!r.ok || !r.data || profileStale()) return false;
   const remote = r.data as { savedAt?: number; keys?: Record<string, string>; gz?: string };
   const localAt = Number(localStorage.getItem(SAVED_AT) ?? 0);
   if (!remote.keys || !remote.savedAt || remote.savedAt <= localAt) return false;
   // v2（gz つき）をほどく。ほどけない端末は何も取りこまない（一部だけ取りこむと 古いキーが まざるため）
   const keys = await unpackSave(remote);
-  if (!keys) return false;
+  if (!keys || profileStale()) return false;
   try {
     for (const [k, v] of Object.entries(keys)) localStorage.setItem(k, v);
     localStorage.setItem(SAVED_AT, String(remote.savedAt));

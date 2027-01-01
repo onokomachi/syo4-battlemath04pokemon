@@ -77,6 +77,8 @@ esbuild.buildSync({
   define: { 'import.meta.env': '{"VITE_SUPABASE_URL":"https://x.test","VITE_SUPABASE_PUBLISHABLE_KEY":"k"}', 'import.meta': '{"env":{"VITE_SUPABASE_URL":"https://x.test","VITE_SUPABASE_PUBLISHABLE_KEY":"k"}}' },
 });
 const bundled = fs.readFileSync(out);
+// 名乗ってから 読みこむ（とちゅうで 名乗ると セーブが 入れかわり、読みなおすまで 送らない＝saveProfile.ts の profileStale）
+mem.set('lak_student_v1', JSON.stringify({ studentId: 'stu-1', joinCode: '4-2', number: 3 }));
 const portal = req(out);
 /** ページを 開きなおした ときの 新しい モジュール（ためた状態は 消え、端末の 記録と 送ったしるしは 残る） */
 const reload = () => { delete req.cache[out]; fs.writeFileSync(out, bundled); const m = req(out); fs.rmSync(out, { force: true }); return m; };
