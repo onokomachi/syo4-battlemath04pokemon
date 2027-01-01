@@ -144,8 +144,11 @@ export function describeProblem(tp: TestProblem): { q: string; a: string } {
       return { q: `${tp.p.claimLeft} ＝ ${tp.p.claimRight}`, a: tp.p.isTrue ? 'なりたつ' : 'なりたたない' };
     case 'times':
       return { q: tp.p.scaledText, a: String(tp.p.answer) };
-    case 'dots':
-      return { q: `${tp.p.rows}×${tp.p.cols}のL字（${tp.p.total}こ）`, a: tp.p.choices[tp.p.correctIndex] };
+    case 'dots': {
+      const { choices, correctIndex, correctIndexes } = tp.p;
+      const others = correctIndexes.filter((i) => i !== correctIndex).map((i) => choices[i]).join('、');
+      return { q: `${tp.p.rows}×${tp.p.cols}のL字（${tp.p.total}こ）`, a: `${choices[correctIndex]}（${others} でも 正解）` };
+    }
     case 'read':
       return tp.p.kind === 'dots'
         ? { q: `${tp.p.expr} は どの 数え方？`, a: tp.p.correctMode === 'subtract' ? '大きい長方形からひく' : '2つに分ける' }
