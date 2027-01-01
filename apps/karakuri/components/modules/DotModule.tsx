@@ -103,6 +103,7 @@ export const DotRound: React.FC<{
   const [stage, setStage] = useState<'answer' | 'done'>('answer');
   const [mistakes, setMistakes] = useState(0);
   const [pickedWrong, setPickedWrong] = useState<number | null>(null);
+  const [pickedRight, setPickedRight] = useState<number | null>(null);
   const [hint, setHint] = useState<string | null>(null);
   const recordResult = useProgressStore((s) => s.recordResult);
   // できなかった問題も残す。まちがえた回数を数え、正解までたどりつかずに
@@ -110,7 +111,8 @@ export const DotRound: React.FC<{
   const rec = useRoundRecorder({ moduleId: 'dots', skillId: level, record: recordResult });
 
   const choose = (i: number) => {
-    if (i === problem.correctIndex) {
+    if (problem.correctIndexes.includes(i)) {
+      setPickedRight(i);
       playClear();
       confetti({ particleCount: 110, spread: 65, origin: { y: 0.6 } });
       rec.finish(`${problem.rows}×${problem.cols}のL字（${problem.total}こ）`);
@@ -153,7 +155,7 @@ export const DotRound: React.FC<{
         {stage === 'done' && (
           <ResultPanel
             perfect={mistakes === 0}
-            detail={<span>{problem.explain}</span>}
+            detail={<span>{pickedRight === problem.correctIndex ? problem.explain : problem.altExplain}</span>}
             onNext={onNext}
             nextLabel={nextLabel}
             accentClass="bg-emerald-500 hover:bg-emerald-600"

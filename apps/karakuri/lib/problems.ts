@@ -1024,8 +1024,14 @@ export interface DotsProblem {
   cutC: number;
   total: number;
   choices: string[];
+  /** 引く式（全体 − かけている分）の位置 */
   correctIndex: number;
+  /** 正解の位置ぜんぶ（引く式と、分けてたす式） */
+  correctIndexes: number[];
+  /** 引く式を選んだときの説明 */
   explain: string;
+  /** 分けてたす式を選んだときの説明 */
+  altExplain: string;
 }
 
 export function generateDots(level: DotsLevel): DotsProblem {
@@ -1044,7 +1050,9 @@ export function generateDots(level: DotsLevel): DotsProblem {
     level, rows, cols, cutR, cutC, total,
     choices: options,
     correctIndex: options.indexOf(correct),
+    correctIndexes: [options.indexOf(correct), options.indexOf(alt)],
     explain: `大きい 長方形（${rows}×${cols}）から、かけている 分（${cutR}×${cutC}）を ひくと ${total}こ。${alt} でも 同じ ${total}こに なるよ。`,
+    altExplain: `2つの 長方形（${rows - cutR}×${cols} と ${cutR}×${cols - cutC}）に 分けて たすと ${total}こ。${correct} でも 同じ ${total}こに なるよ。`,
   };
 }
 
