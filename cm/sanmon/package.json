@@ -1,0 +1,21 @@
+{
+  "name": "sanmon-cm",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "record": "node record.mjs",
+    "render": "node render.mjs",
+    "sheet": "node sheet.mjs"
+  },
+  "dependencies": {
+    "@fontsource/inter": "^6.0.3",
+    "@fontsource/orbitron": "^6.0.0",
+    "@fontsource/zen-kaku-gothic-new": "^5",
+    "@remotion/bundler": "4",
+    "@remotion/cli": "4",
+    "@remotion/renderer": "4",
+    "react": "^19",
+    "react-dom": "^19",
+    "remotion": "4"
+  }
+}
