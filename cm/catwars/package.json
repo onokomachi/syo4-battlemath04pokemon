@@ -1,0 +1,23 @@
+{
+  "name": "catwars-cm",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "prep": "node prep.mjs",
+    "record": "node record.mjs",
+    "render": "node render.mjs",
+    "sheet": "node sheet.mjs"
+  },
+  "dependencies": {
+    "@fontsource/bungee": "^5",
+    "@fontsource/m-plus-rounded-1c": "^5",
+    "@fontsource/mochiy-pop-one": "^5",
+    "@fontsource/zen-kaku-gothic-new": "^5",
+    "@remotion/bundler": "4",
+    "@remotion/cli": "4",
+    "@remotion/renderer": "4",
+    "react": "^19",
+    "react-dom": "^19",
+    "remotion": "4"
+  }
+}

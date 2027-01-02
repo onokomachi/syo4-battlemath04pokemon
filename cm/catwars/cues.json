@@ -1,0 +1,36 @@
+{
+  "fps": 30, "bpm": 125, "beatSec": 0.48, "barSec": 1.92, "duration": 46.08, "frames": 1382,
+  "shots": [
+    { "from": 0, "to": 3.84, "kind": "eyes" },
+    { "from": 3.84, "to": 4.80, "seq": "op_orange", "vignette": true },
+    { "from": 4.80, "to": 5.76, "seq": "op_green" },
+    { "from": 5.76, "to": 7.68, "kind": "rise" },
+    { "from": 7.68, "to": 13.44, "seq": "base" },
+    { "from": 13.44, "to": 17.28, "seq": "deploy" },
+    { "from": 17.28, "to": 21.12, "seq": "march" },
+    { "from": 21.12, "to": 23.04, "seq": "assault" },
+    { "from": 23.04, "to": 24.00, "seq": "hud0" },
+    { "from": 24.00, "to": 25.92, "seq": "stop", "freeze": { "at": 18, "over": 24 }, "zoom": 1.05 },
+    { "from": 25.92, "to": 26.88, "seq": "cards" },
+    { "from": 26.88, "to": 30.72, "seq": "quiz" },
+    { "from": 30.72, "to": 32.64, "seq": "type" },
+    { "from": 32.64, "to": 34.08, "seq": "result" },
+    { "from": 34.08, "to": 35.04, "seq": "gain" },
+    { "from": 35.04, "to": 36.96, "seq": "army" },
+    { "from": 36.96, "to": 38.88, "seq": "rush" },
+    { "from": 38.88, "to": 40.32, "seq": "boss" },
+    { "from": 40.32, "to": 42.24, "seq": "flags" },
+    { "from": 42.24, "to": 43.20, "kind": "sil", "ids": ["luna", "comet", "nova"] },
+    { "from": 43.20, "to": 44.16, "kind": "sil", "ids": ["aurora", "blackhole", "galaxia"] },
+    { "from": 44.16, "to": 46.08, "kind": "title" }
+  ],
+  "captions": [
+    { "from": 0.96, "to": 7.68, "text": "月で、ネコたちが立ち上がる。" },
+    { "from": 7.68, "to": 13.44, "text": "基地をきずけ。" },
+    { "from": 13.44, "to": 23.04, "text": "ネコ軍団で、せめこめ。" },
+    { "from": 23.04, "to": 30.72, "text": "ネコを出すには、解くしかない。" },
+    { "from": 34.08, "to": 42.24, "text": "解くほど、攻めこめる。" }
+  ],
+  "imageMark": { "from": 0, "to": 7.68, "text": "イメージ映像" },
+  "flashes": [[7.68, 0.6], [35.04, 0.65]]
+}
